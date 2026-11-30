@@ -153,8 +153,10 @@ const presentation = load('src/presentation.ts')
   const composite = scene.find(c => c.name === 'core::Transform').data
   const total = Object.keys(composite).length - removed + created
   assert(created > 60 && removed > 0, 'The stand-in engine must have run the real setup')
-  assert(total < 200, `One parcel allows 200 entities; the scene creates ${total}`)
-  console.log(`World entities at startup: ${total} of 200 (${created} created in code, ${removed} prototype entities removed).`)
+  const parcels = JSON.parse(fs.readFileSync('scene.json')).scene.parcels.length, limit = parcels * 200
+  assert.equal(parcels, 4, 'The scene is a 2x2; the game occupies the base parcel')
+  assert(total < limit, `${parcels} parcels allow ${limit} entities; the scene creates ${total}`)
+  console.log(`World entities at startup: ${total} of ${limit} (${created} created in code, ${removed} prototype entities removed).`)
 }
 
 // --- shipped interface assets ---

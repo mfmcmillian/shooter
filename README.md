@@ -1,6 +1,6 @@
 # Abducted! — Containment Breach
 
-A Decentraland SDK7 on-rails light-gun shooter on a single parcel: fight out of an alien capture bay, cut the power in the control room, and bring down the Overseer on the command deck. Solo or two-player online co-op.
+A Decentraland SDK7 on-rails light-gun shooter: fight out of an alien capture bay, cut the power in the control room, and bring down the Overseer on the command deck. Solo or two-player online co-op.
 
 ## Play
 
@@ -61,13 +61,13 @@ These need Python 3 with Pillow, numpy and scipy, plus ffmpeg.
 
 `npm test` and `npm run build`.
 
-The tests cover the combat rules, a complete route to victory, co-op messaging, aiming and HUD placement, the particle and audio pools, and the scene limits. The entity count is measured by starting the real scene code against a stand-in engine: 131 of 200.
+The tests cover the combat rules, a complete route to victory, co-op messaging, aiming and HUD placement, the particle and audio pools, and the scene limits. The entity count is measured by starting the real scene code against a stand-in engine: 131 of 800.
 
 Nothing in the tests renders a frame or plays a sound. How the scene looks and sounds has to be judged in the Explorer.
 
-## Deploy size
+## Scene size
 
-The upload is 20.6 MB, and a single Genesis City parcel allows 15 MB. A Decentraland World has a larger allowance. The largest remaining files are the intro video (3.0 MB), the three guard models (2.3 MB together) and the two music loops (1.9 MB). `.dclignore` keeps prototype assets that no code loads out of the upload.
+The scene is a 2x2 (four parcels, base `0,0`), which allows 60 MB, 800 entities and 40,000 triangles. The game itself occupies the base parcel, the south-west 16 m square; the other three are empty ground. The upload is 20.6 MB. `.dclignore` keeps prototype assets that no code loads out of the upload.
 
 ## Credits
 
