@@ -1,0 +1,42 @@
+{
+  "ecs7": true,
+  "runtimeVersion": "7",
+  "display": {
+    "title": "Abducted! - Containment Breach",
+    "description": "An alien arcade shooter. Escape the capture bay and face the Overseer.",
+    "navmapThumbnail": "images/abducted-scene-thumbnail.jpg"
+  },
+  "owner": "",
+  "contact": {
+    "name": "SDK",
+    "email": ""
+  },
+  "main": "bin/index.js",
+  "tags": [],
+  "scene": {
+    "parcels": [
+      "0,0"
+    ],
+    "base": "0,0"
+  },
+  "spawnPoints": [
+    {
+      "name": "Cathedral entrance",
+      "default": true,
+      "position": {
+        "x": 8,
+        "y": 0.25,
+        "z": 1
+      },
+      "cameraTarget": {
+        "x": 8,
+        "y": 3.5,
+        "z": 11
+      }
+    }
+  ],
+  "featureToggles": {
+    "voiceChat": "enabled",
+    "portableExperiences": "enabled"
+  }
+}
