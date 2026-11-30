@@ -60,7 +60,8 @@ campaign.stop();assert.equal(campaign.room,1);assert(campaign.enemies.every(e=>!
 const c=JSON.parse(fs.readFileSync('assets/scene/main.composite')),tr=c.components.find(x=>x.name==='core::Transform').data,names=c.components.find(x=>x.name==='core-schema::Name').data,nodes=c.components.find(x=>x.name==='inspector::Nodes').data[0].json.value
 for(const[id,{json:t}]of Object.entries(tr)){assert(names[id]);assert(nodes.some(n=>n.entity===+id));assert.equal(nodes.filter(n=>n.children.includes(+id)).length,1);if(!t.parent)assert(t.position.x>=0&&t.position.x<=16&&t.position.z>=0&&t.position.z<=16)}
 const retired=Object.keys(names).filter(id=>+id>=518&&+id<=580).length
-assert(Object.keys(tr).length-retired-6+12+65+28+11+6+20+2+21+6+8<200,'Include native window walls and dimensional lab in entity budget')
+assert(retired>0)
+// The world entity budget is measured against the real runtime in effects.test.cjs.
 let observationTriangles=0
 for(const name of ['earth','escort','chamber']){
   const bytes=fs.readFileSync('models/observation/'+name+'.glb'),asset=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)))
