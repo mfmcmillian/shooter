@@ -5,7 +5,7 @@ import { getPlayer } from '@dcl/sdk/src/players'
 import { isMobile } from '@dcl/sdk/platform'
 import { CoopSession } from './coop-session'
 import { BossGame, Target, Vec, HitKind, raySphere, clamp, LANE_WIDTH, PLATE_HP, PYLONS, PYLON_HP, SAUCER_HOVER, SAUCER_OPEN, SAUCER_ACT, BEAM_SECONDS, BEAM_CONTACT } from './boss-game'
-import { setupBossUi } from './boss-ui'
+import { setupBossUi, UI_IMAGES } from './boss-ui'
 import { bossSockets } from './boss-sockets'
 import { ALIEN_CLIP_SECONDS, ATTACK_CONTACT } from './alien-animation'
 import {createObservation,updateObservation} from './observation'
@@ -279,10 +279,12 @@ export function main() {
   // The composite names the same model and clips; setting them here keeps the runtime and BOSS_CLIPS in step.
   GltfContainer.createOrReplace(model,{src:'models/boss-overseer.glb',visibleMeshesCollisionMask:0,invisibleMeshesCollisionMask:0})
   Animator.createOrReplace(model,{states:BOSS_CLIPS.map(clip=>({clip,playing:clip==='Idle',loop:clip==='Idle'||clip==='Run',speed:1}))})
-  // Fetch every character, effect sprite and sound up front, so nothing pops in or lands late mid-fight.
+  // Fetch every character, image and sound up front, so nothing pops in or lands late mid-fight.
   AssetLoad.create(engine.addEntity(),{assets:[
     'models/boss-overseer.glb',...GUARDS.slice(0,3).map(c=>`models/guard-${c}.glb`),'models/weapon-pistol.glb',
     'images/fx-explosion.png','images/fx-glow.png','images/fx-star.png','images/fx-smoke.png','images/muzzle-burst.png',
+    'images/abducted-metal.png','images/ship-panels-neutral.jpg','images/lab-equipment-ivory.jpg','images/observation-stars.jpg','images/observation-earth.png','images/sky-deep-space.jpg',
+    ...UI_IMAGES,
     ...CUE_FILES,...Object.keys(VOICE_LINES).map(line=>`sounds/${line}.ogg`),
     'sounds/music-menu.ogg','sounds/music-ship.ogg','sounds/music-boss.ogg'
   ]})

@@ -191,7 +191,7 @@ const presentation = load('src/presentation.ts')
     if (name === '@dcl/sdk/ecs') return anyEcs
     if (name === '@dcl/sdk/math') return anyMath
     if (name.startsWith('@dcl/')) return new Proxy({}, { get: () => hole })
-    if (name === './boss-ui') return { setupBossUi() {} }
+    if (name === './boss-ui') return { setupBossUi() {}, UI_IMAGES: [] }
     const file = `src/${name.slice(2)}.ts`
     return modules[file] ??= load(file, new Proxy({}, { has: () => true, get: (t, k) => resolve(k) }))
   }

@@ -51,6 +51,17 @@ const PANEL = {
   l: 'images/ui-panel-l.png', c: 'images/ui-panel-c.png', r: 'images/ui-panel-r.png',
   bl: 'images/ui-panel-bl.png', b: 'images/ui-panel-b.png', br: 'images/ui-panel-br.png'
 }
+/**
+ * Every image the screens draw. The client shows a white box in place of an image it has not loaded
+ * yet, so the scene fetches these as it starts and `Warm` keeps each one in use from then on.
+ */
+export const UI_IMAGES = [
+  ...PLATES.green, ...PLATES.red, ...PLATES.frame, ...TUBE,
+  PANEL.tl, PANEL.t, PANEL.tr, PANEL.l, PANEL.c, PANEL.r, PANEL.bl, PANEL.b, PANEL.br,
+  'images/ui-logo.png', 'images/ui-vignette.png', 'images/ui-cell.png', 'images/ui-fill.png', 'images/ui-reticle.png', 'images/ui-hitmarker.png',
+  'images/ui-icon-pause.png', 'images/ui-icon-reload.png', 'images/ui-emblem-solo.png', 'images/ui-emblem-coop.png', 'images/ui-scrim.png',
+  'images/portrait-overseer.jpg', 'images/key-menu.jpg', 'images/key-victory.jpg', 'images/key-defeat.jpg'
+]
 
 // A custom face only shows once the client has converted it; `font` is what renders until then.
 const TITLE = { font: 'sans-serif' as const, fontSrc: 'fonts/RussoOne-Regular.ttf', textWrap: 'nowrap' as const }
@@ -90,6 +101,13 @@ function Txt({ value, size, color = PAPER, face = TITLE, align = 'middle-center'
   return <UiEntity uiTransform={{ width, height, pointerFilter: GHOST, ...box }}>
     <Label {...text} color={fade(BLACK, color.a * .7)} uiTransform={{ ...at(2, 2), width, height, pointerFilter: GHOST }} />
     <Label {...text} color={color} uiTransform={{ ...at(0, 0), width, height, pointerFilter: GHOST }} />
+  </UiEntity>
+}
+
+/** Draws every image on its own pixel just off the left edge, so none is ever seen loading. */
+function Warm() {
+  return <UiEntity uiTransform={{ ...at(-4, 0), width: 2, height: 2 * UI_IMAGES.length, pointerFilter: GHOST }}>
+    {UI_IMAGES.map((src, i) => <UiEntity key={src} uiTransform={{ ...at(0, i * 2), width: 2, height: 2, pointerFilter: GHOST }} uiBackground={{ textureMode: 'stretch', texture: { src } }} />)}
   </UiEntity>
 }
 
@@ -637,6 +655,7 @@ export function setupBossUi() {
     zoom = view.mobile ? 1 : Math.max(1, Math.min(1.35, view.uiHeight / 830))
     const menu = view.selectPlayers || view.coopLobby
     return <UiEntity uiTransform={{ width: '100%', height: '100%', positionType: 'absolute', pointerFilter: GHOST }}>
+      <Warm />
       {!view.awaitingIntro && !view.intro && !menu && <Hud />}
       {menu && <Menu />}
       {view.seated && view.settings && !view.help && <SettingsSheet />}

@@ -2,8 +2,9 @@ import {engine,Entity,Transform,MeshRenderer,Material,VideoPlayer,VideoState,vid
 import {Vector3,Quaternion} from '@dcl/sdk/math'
 import {IntroTimeline} from './presentation'
 export const intro=new IntroTimeline()
-const shots=['intro-breakout-0','intro-breakout-1','intro-breakout-2','intro-breakout-3']
-export const introCaptions=['SUBJECT 07 — CONSCIOUS.','THEY ARE STUDYING YOU.','CONTAINMENT FAILURE.','THEY PICKED THE WRONG HUMAN.']
+// One still and one caption for each shot of the video, shown in its place if it cannot play.
+const shots=['intro-breakout-0','intro-breakout-1','intro-breakout-2','intro-breakout-3','intro-breakout-4']
+export const introCaptions=['YOU WERE TAKEN IN THE NIGHT.','YOU WOKE ABOARD THEIR SHIP. SUBJECT 07.','THE INVASION OF EARTH BEGINS.','CONTAINMENT HAS FAILED. FIGHT YOUR WAY OUT.','CUT THE POWER. BRING DOWN THE OVERSEER.']
 let screen:Entity,lastShot=-1,ignoredTimestamp:number|undefined
 export function createIntro(){screen=engine.addEntity();Transform.create(screen);MeshRenderer.setPlane(screen);VisibilityComponent.create(screen,{visible:false})}
 export function startIntro(muted:boolean){
