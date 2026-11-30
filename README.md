@@ -55,7 +55,6 @@ These need Python 3 with Pillow, numpy and scipy, plus ffmpeg.
 
 - `python3 tools/make_textures.py`: regenerates the particle sprites, HUD textures and the skybox.
 - `python3 tools/make_audio.py`: regenerates the synthesized feedback cues. With `--catalog` it also downloads the catalog clips listed below and cuts the music loops and effects from them.
-- `python3 tools/compress_models.py --write`: re-encodes opaque PNG textures inside shipped models as JPEG. Run it after adding a model. Without `--write` it only reports.
 
 ## Checks
 
@@ -67,7 +66,7 @@ Nothing in the tests renders a frame or plays a sound. How the scene looks and s
 
 ## Scene size
 
-The scene is a 2x2 (four parcels, base `0,0`), which allows 60 MB, 800 entities and 40,000 triangles. The game itself occupies the base parcel, the south-west 16 m square; the other three are empty ground. The upload is 20.6 MB. `.dclignore` keeps prototype assets that no code loads out of the upload.
+The scene is a 2x2 (four parcels, base `0,0`), which allows 60 MB, 800 entities and 40,000 triangles. The game itself occupies the base parcel, the south-west 16 m square; the other three are empty ground. The upload is about 34 MB. `.dclignore` keeps prototype assets that no code loads out of the upload.
 
 ## Credits
 
