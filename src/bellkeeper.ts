@@ -72,23 +72,23 @@ let seenGenerators=[4,4],lowVitals=false,tauntIn=0
  * The Overseer fight's own props. These are plain glowing shapes for now, enough to play the fight
  * and judge its rules; each one is due to be replaced with made art.
  *
- * The armour plates are discs on his chest and shoulders: `PLATE_AT` is each one's offset from his
- * chest, in metres, with -z toward the player, and `PLATE_WIDTH` how far across it is.
+ * The armor plates sit on his chest and shoulders: `PLATE_AT` is each one's offset from his chest,
+ * in metres, with -z toward the player, and `PLATE_WIDTH` how far across it is.
  */
 const PLATE_AT=[Vector3.create(0,-.12,-.56),Vector3.create(-.62,.34,-.26),Vector3.create(.62,.34,-.26)]
-const PLATE_WIDTH=[.74,.5,.5],PLATE_DEPTH=.1
+const PLATE_WIDTH=[.74,.5,.5]
 const PLATE_REACH=[.46,.36,.36]
 /** Where a guard beamed in by saucer `i` lands, and how long the column of light stays after it. */
 const DROP_AT=[Vector3.create(5.4,.45,6.3),Vector3.create(10.6,.45,6.3)],DROP_SECONDS=.9
 type Glow={entity:Entity;halo:Entity;active:boolean;hp:number}
-const plates:Entity[]=[],plateSpots:Vec[]=[Vector3.Zero(),Vector3.Zero(),Vector3.Zero()]
+const plateGlow:Entity[]=[],plateSpots:Vec[]=[Vector3.Zero(),Vector3.Zero(),Vector3.Zero()]
 const pylons:Glow[]=[],tethers:Entity[]=[],saucerGlow:Glow[]=[],columns:Entity[]=[]
 let bubble:Entity,beamGlow:Glow,beamRay:Entity,core:Glow,coreSpot:Vec=Vector3.Zero()
 let seenPylons=[0,0],seenSaucers=[false,false],seenPlates=[0,0,0],dropTime=[0,0],facing=0
 const shown=new Map<Entity,boolean>(),looks=new Map<Entity,string>()
 const gold=Color4.create(.55,1,.08,1),cyan=Color4.create(.08,.9,1,1)
 const plasma=Color4.create(.72,.22,1,1),molten=Color4.create(1,.6,.12,1)
-const armor=Color4.create(.035,.04,.055,1),scorched=Color4.create(.7,.3,.1,1),danger=Color4.create(1,.08,.12,1)
+const amber=Color4.create(1,.8,.2,1),danger=Color4.create(1,.08,.12,1)
 const GUARDS=['cyan','violet','green','cyan']
 const BOSS_CLIPS=['Idle','Run','Menace','Heavy','Leap','Nova','Hit','Roar','Death']
 const glowTexture=Material.Texture.Common({src:'images/fx-glow.png'})
@@ -111,10 +111,11 @@ function orb() {
   Billboard.create(halo,{billboardMode:BillboardMode.BM_ALL});drawnWith.set(core,[halo])
   return {entity:core,halo,active:false,hp:-1}
 }
-function tint(piece:{entity:Entity;halo:Entity},c:Color4,bright:boolean) {
-  material(piece.entity,c,bright?3.2:2.2)
-  Material.setPbrMaterial(piece.halo,{texture:glowTexture,emissiveTexture:glowTexture,albedoColor:c,emissiveColor:Color3.create(c.r,c.g,c.b),emissiveIntensity:bright?2.6:1.8,directIntensity:0,metallic:0,roughness:1,castShadows:false,transparencyMode:MaterialTransparencyMode.MTM_ALPHA_BLEND})
+/** A soft glow that faces the camera: the look of every orb's halo and of an open armor plate. */
+function sprite(e:Entity,c:Color4,bright:boolean) {
+  Material.setPbrMaterial(e,{texture:glowTexture,emissiveTexture:glowTexture,albedoColor:c,emissiveColor:Color3.create(c.r,c.g,c.b),emissiveIntensity:bright?2.6:1.8,directIntensity:0,metallic:0,roughness:1,castShadows:false,transparencyMode:MaterialTransparencyMode.MTM_ALPHA_BLEND})
 }
+function tint(piece:{entity:Entity;halo:Entity},c:Color4,bright:boolean) {material(piece.entity,c,bright?3.2:2.2);sprite(piece.halo,c,bright)}
 function tintOrb(piece:{entity:Entity;halo:Entity},cracked:boolean) {tint(piece,cracked?molten:plasma,cracked)}
 /** `visible`, but only sent when it changes: these props are set every frame. */
 function show(entity:Entity,on:boolean) {if(shown.get(entity)!==on){shown.set(entity,on);visible(entity,on)}}
@@ -618,8 +619,9 @@ function updateEffects(dt:number,trails:Vec[]) {
   view.cine=approach(view.cine,cinematic?1:0,5,dt);if(view.cine<.002)view.cine=0
 }
 function createFightProps() {
-  // A cylinder stands along y; a quarter turn about x lays its flat face toward the player.
-  for(let i=0;i<3;i++){const e=engine.addEntity();Transform.create(e,{parent:boss,rotation:Quaternion.fromEulerDegrees(90,0,0),scale:Vector3.create(PLATE_WIDTH[i],PLATE_DEPTH,PLATE_WIDTH[i])});MeshRenderer.setCylinder(e);plates.push(e);show(e,false)}
+  for(let i=0;i<3;i++){
+    const glow=engine.addEntity();Transform.create(glow,{parent:boss});MeshRenderer.setPlane(glow);Billboard.create(glow,{billboardMode:BillboardMode.BM_ALL});plateGlow.push(glow);show(glow,false)
+  }
   for(let i=0;i<2;i++){
     const pylon=orb();Transform.getMutable(pylon.entity).position=PYLONS[i];pylons.push(pylon);show(pylon.entity,false)
     const tether=engine.addEntity();Transform.create(tether,{position:PYLONS[i]});MeshRenderer.setBox(tether);glass(tether,cyan,.75,3);tethers.push(tether);show(tether,false)
@@ -637,17 +639,16 @@ function updateFightProps(dt:number) {
   const root=Transform.getMutable(boss),chest=localSockets[3],size=(e:Entity,s:number)=>{Transform.getMutable(e).scale=Vector3.create(s,s,s)}
   // Armour plates: dull while he is on his feet, lit and shootable while he is staggered.
   const open=game.phase===1&&game.vulnerable
-  plates.forEach((e,i)=>{
+  plateGlow.forEach((glow,i)=>{
     const local=Vector3.add(chest,PLATE_AT[i]),standing=here&&game.phase===1&&game.plates[i]>0
     plateSpots[i]=Vector3.add(root.position,Vector3.rotate(local,root.rotation))
-    show(e,standing);if(!standing)return
-    const t=Transform.getMutable(e),across=PLATE_WIDTH[i]*(open?1+.08*Math.sin(time*14+i):1);t.position=local;t.scale=Vector3.create(across,PLATE_DEPTH,across)
+    // Nothing is drawn for a plate while he is on his feet. Once he is staggered a glow pulses on
+    // each one still standing to mark it as a target, and turns from amber to orange as it cracks.
+    show(glow,standing&&open);if(!standing||!open)return
     const cracked=game.plates[i]<=PLATE_HP/2
-    // On his feet the plates are part of his suit: dark metal with a faint trim glow. They only light up once he is staggered.
-    look(e,open?(cracked?'open-cracked':'open'):cracked?'cracked':'shut',()=>{
-      if(open)material(e,cracked?molten:gold,2.8)
-      else{const trim=cracked?scorched:gold;Material.setPbrMaterial(e,{albedoColor:armor,metallic:.85,roughness:.35,emissiveColor:Color3.create(trim.r,trim.g,trim.b),emissiveIntensity:cracked?.35:.12})}
-    })
+    const t=Transform.getMutable(glow),s=PLATE_WIDTH[i]*2.1*(1+.1*Math.sin(time*14+i))
+    t.position=Vector3.add(local,Vector3.create(0,0,-.14));t.scale=Vector3.create(s,s,s)
+    look(glow,cracked?'cracked':'whole',()=>sprite(glow,cracked?molten:amber,true))
   })
   // The shield: a bubble around him, fed by a line of light from each pylon still standing.
   const shielded=here&&game.shielded
