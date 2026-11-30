@@ -1,10 +1,15 @@
 import { ALIEN_CLIP_SECONDS, ATTACK_CONTACT, NOVA_RELEASE } from './alien-animation'
 export type Vec = { x: number; y: number; z: number }
 export type State = 'idle' | 'intro' | 'wave' | 'shield' | 'travel' | 'recover' | 'windup' | 'slam' | 'exposed' | 'barrage' | 'transition' | 'final' | 'dying' | 'won' | 'lost'
-export type Target = 'left' | 'right' | 'head' | 'body' | `enemy:${number}` | `generator:${number}` | number | null
-export type Event = 'shot' | 'hit' | 'armor' | 'reload' | 'loaded' | 'hurt' | 'interrupt' | 'bell' | 'phase' | 'win' | 'charge' | 'impact'
+export type Target = 'left' | 'right' | 'head' | 'body' | `enemy:${number}` | `skull:${number}` | `generator:${number}` | number | null
+export type Event = 'shot' | 'hit' | 'armor' | 'reload' | 'loaded' | 'hurt' | 'interrupt' | 'bell' | 'phase' | 'win' | 'charge' | 'impact' | 'crit' | 'kill' | 'combo' | 'perfect' | 'jam' | 'lose'
+export type HitKind = 'hit' | 'crit' | 'kill' | 'weak' | 'punish'
 export type Debris = { active: boolean; x: number; y: number; z: number; age: number; duration: number; hp: number; lane: number; startX:number }
 export const MAX_HP = 1800, MAGAZINE = 12, RELOAD_TIME = 1.15
+/** Seconds a streak survives without a hit, and the hits needed for each half-step of multiplier. */
+export const COMBO_WINDOW = 3.2, COMBO_STEP = 6, COMBO_MAX = 4
+/** Active reload: a second press inside this share of the reload finishes it instantly. */
+export const PERFECT_START = .42, PERFECT_END = .6
 export const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x))
 export function raySphere(o: Vec, d: Vec, c: Vec, radius: number) {
   const x=c.x-o.x, y=c.y-o.y, z=c.z-o.z, t=x*d.x+y*d.y+z*d.z
@@ -26,6 +31,19 @@ export class BossGame {
   impactDone=false; barrageReleased=false
   get attackClip(): 'Heavy' | 'Leap' {return this.phase>=2&&this.attack%3===0?'Leap':'Heavy'}
   finalUsed=false; feedback=''; feedbackTime=0
+  combo=0; comboTimer=0; maxCombo=0; kills=0; headshots=0; perfects=0; reloadTried=false
+  // The newest landed shot, read by the presentation layer for hit markers and floating numbers.
+  hitSerial=0; hitPoints=0; hitKind: HitKind='hit'
+  get multiplier() { return Math.min(COMBO_MAX,1+Math.floor(this.combo/COMBO_STEP)*.5) }
+  get reloadProgress() { return this.reloadLeft>0?1-this.reloadLeft/RELOAD_TIME:0 }
+  private land(points:number,kind:HitKind) {
+    const before=this.multiplier
+    this.hits++;this.combo++;this.comboTimer=COMBO_WINDOW;this.maxCombo=Math.max(this.maxCombo,this.combo)
+    const gained=Math.round(points*before);this.score+=gained
+    this.hitSerial++;this.hitPoints=gained;this.hitKind=kind
+    if(this.multiplier>before)this.onEvent('combo')
+  }
+  private breakCombo() { this.combo=0;this.comboTimer=0 }
   debris: Debris[]=Array.from({length:6},()=>({active:false,x:8,y:3,z:11,age:0,duration:3,hp:2,lane:0,startX:8}))
   onEvent: (event:Event)=>void=()=>{}
   get active() { return !['idle','won','lost','dying'].includes(this.state) }
@@ -64,18 +82,31 @@ export class BossGame {
     this.generators=[4,4];this.room=bossOnly?3:1;this.spawned=0;this.defeated=0;this.spawnTimer=.3;this.enemies.forEach(e=>{e.active=false;e.respawn=0;e.hitPause=0})
     this.hp=MAX_HP;this.health=100;this.phase=1;this.ammo=MAGAZINE;this.reloadLeft=0;this.cooldown=0
     this.elapsed=0;this.shots=0;this.hits=0;this.score=0;this.attack=0;this.interrupts=0;this.stagger=0;this.finalUsed=false;this.impactDone=false;this.barrageReleased=false
-    this.feedback='';this.feedbackTime=0;this.clearDebris();this.change('intro',2.8);this.onEvent('bell')
+    this.feedback='';this.feedbackTime=0;this.combo=0;this.comboTimer=0;this.maxCombo=0;this.kills=0;this.headshots=0;this.perfects=0;this.reloadTried=false
+    this.clearDebris();this.change('intro',2.8);this.onEvent('bell')
   }
-  stop() { this.change('idle',0);this.clearDebris();this.enemies.forEach(e=>{e.active=false;e.respawn=0;e.hitPause=0});this.reloadLeft=0;this.room=1 }
+  stop() { this.change('idle',0);this.clearDebris();this.enemies.forEach(e=>{e.active=false;e.respawn=0;e.hitPause=0});this.reloadLeft=0;this.room=1;this.breakCombo() }
   message(value:string) { this.feedback=value;this.feedbackTime=.7 }
   reload() {
-    if(!this.active||this.reloadLeft>0||this.ammo===MAGAZINE) return
-    this.reloadLeft=RELOAD_TIME;this.onEvent('reload')
+    if(!this.active) return
+    if(this.reloadLeft>0) {
+      // One timing attempt per reload: inside the window the magazine is ready at once.
+      if(this.reloadTried) return
+      this.reloadTried=true
+      const progress=this.reloadProgress
+      if(progress>=PERFECT_START&&progress<=PERFECT_END) {
+        this.reloadLeft=0;this.ammo=MAGAZINE;this.perfects++;this.score+=Math.round(50*this.multiplier)
+        this.message('PERFECT RELOAD');this.onEvent('perfect')
+      } else this.onEvent('jam')
+      return
+    }
+    if(this.ammo===MAGAZINE) return
+    this.reloadLeft=RELOAD_TIME;this.reloadTried=false;this.onEvent('reload')
   }
   hurt(amount:number) {
     if(!this.active) return
-    this.health=Math.max(0,this.health-amount);this.onEvent('hurt')
-    if(this.health===0) { this.change('lost',0);this.clearDebris();this.enemies.forEach(e=>{e.active=false;e.respawn=0;e.hitPause=0});this.reloadLeft=0 }
+    this.health=Math.max(0,this.health-amount);this.breakCombo();this.onEvent('hurt')
+    if(this.health===0) { this.onEvent('lose');this.change('lost',0);this.clearDebris();this.enemies.forEach(e=>{e.active=false;e.respawn=0;e.hitPause=0});this.reloadLeft=0 }
   }
   damage(amount:number) {
     this.hp=Math.max(0,this.hp-amount)
@@ -91,25 +122,34 @@ export class BossGame {
     if(!this.active||this.state==='intro'||this.state==='travel'||this.state==='transition'||this.reloadLeft>0||this.cooldown>0) return false
     if(this.ammo<=0) { this.reload();return false }
     this.ammo--;this.shots++;this.cooldown=.18;this.onEvent('shot')
-    if(typeof target==='string'&&target.startsWith('enemy:')) {
-      const e=this.enemies[Number(target.slice(6))]
-      if(e?.active&&this.state==='wave'){e.hp--;e.hitPause=.42;if(e.mode==='attack'&&!e.attackDone)e.age=1.65+(e.fast?2.4:3.8);this.hits++;this.onEvent('hit');if(e.hp<=0){e.active=false;e.respawn=1.65;this.defeated++;this.score+=100;this.message('SECURITY DOWN')}}
+    if(typeof target==='string'&&(target.startsWith('enemy:')||target.startsWith('skull:'))) {
+      const head=target.startsWith('skull:'),e=this.enemies[Number(target.slice(6))]
+      if(e?.active&&this.state==='wave'){
+        e.hp-=head?2:1;e.hitPause=.42;if(e.mode==='attack'&&!e.attackDone)e.age=1.65+(e.fast?2.4:3.8)
+        if(e.hp<=0){
+          e.active=false;e.respawn=1.65;this.defeated++;this.kills++;if(head)this.headshots++
+          this.land(head?150:100,'kill');this.message(head?'HEADSHOT':'SECURITY DOWN');this.onEvent('kill')
+        } else {this.land(head?30:10,head?'crit':'hit');this.onEvent(head?'crit':'hit')}
+      } else this.breakCombo()
     } else if(typeof target==='string'&&target.startsWith('generator:')) {
       const i=Number(target.slice(10));
-      if(this.room===2&&this.state==='shield'&&this.generators[i]>0){this.generators[i]--;this.hits++;this.score+=25;this.onEvent('hit');if(this.generators[i]===0){this.onEvent('interrupt');this.message('GENERATOR DISABLED')}if(this.generators.every(h=>h===0)){this.change('travel',4.8);this.onEvent('phase')}}
+      if(this.room===2&&this.state==='shield'&&this.generators[i]>0){this.generators[i]--;this.land(25,this.generators[i]===0?'kill':'hit');this.onEvent('hit');if(this.generators[i]===0){this.onEvent('interrupt');this.message('GENERATOR DISABLED')}if(this.generators.every(h=>h===0)){this.change('travel',4.8);this.onEvent('phase')}}
       else {this.onEvent('armor');this.message('CLEAR SECURITY TO EXPOSE THE CORES')}
     } else if(typeof target==='number') {
       const d=this.debris[target]
-      if(d?.active) { this.hits++;d.hp--;this.onEvent('hit');if(d.hp<=0) {d.active=false;this.score+=75;this.message('DEBRIS DESTROYED')} }
+      if(d?.active) { d.hp--;if(d.hp<=0) {d.active=false;this.land(75,'kill');this.message('DEBRIS DESTROYED');this.onEvent('kill')} else {this.land(10,'hit');this.onEvent('hit')} }
+      else this.breakCombo()
     } else if(target===this.weak&&this.state==='windup') {
-      this.hits++;this.stagger++;this.score+=20;this.onEvent('hit');this.damage(10)
+      this.stagger++;this.land(20,'weak');this.onEvent('hit');this.damage(10)
       if(this.state==='windup'&&this.stagger>=this.required) {
-        this.interrupts++;this.score+=150;this.ammo=MAGAZINE;this.reloadLeft=0;this.message('COUNTER +150 • MAGAZINE RESTORED');this.change('exposed',this.phase===1?3.4:2.8);this.onEvent('interrupt')
+        this.interrupts++;this.score+=Math.round(150*this.multiplier);this.ammo=MAGAZINE;this.reloadLeft=0;this.message('COUNTER • MAGAZINE RESTORED');this.change('exposed',this.phase===1?3.4:2.8);this.onEvent('interrupt')
       }
     } else if(this.room===3&&(target==='head'||target==='body'||target==='left'||target==='right')) {
       const headshot=target==='head',damage=this.vulnerable?(headshot?18:11):(headshot?9:4)
-      this.hits++;this.score+=headshot?35:10;this.message(headshot?'HEADSHOT':this.vulnerable?'PUNISH!':'HIT');this.onEvent('hit');this.damage(damage)
+      if(headshot)this.headshots++
+      this.land(headshot?35:10,headshot?'crit':this.vulnerable?'punish':'hit');this.message(headshot?'HEADSHOT':this.vulnerable?'PUNISH!':'HIT');this.onEvent(headshot?'crit':'hit');this.damage(damage)
     } else if(target!==null) { this.onEvent('armor') }
+    else this.breakCombo()
     if(this.ammo===0&&this.active) this.reload()
     return true
   }
@@ -127,6 +167,7 @@ export class BossGame {
   tick(dt:number) {
     this.enemies.forEach(e=>{e.respawn=Math.max(0,e.respawn-dt);e.hitPause=Math.max(0,e.hitPause-dt)})
     this.feedbackTime=Math.max(0,this.feedbackTime-dt);this.tickWeapon(dt)
+    if(this.comboTimer>0){this.comboTimer=Math.max(0,this.comboTimer-dt);if(this.comboTimer===0)this.combo=0}
 
     if(this.state==='dying') {
       this.timer-=dt

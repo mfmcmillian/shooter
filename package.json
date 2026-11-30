@@ -8,7 +8,7 @@
     "build": "sdk-commands build",
     "upgrade-sdk": "npm install --save-dev @dcl/sdk@latest",
     "upgrade-sdk:next": "npm install --save-dev @dcl/sdk@next",
-    "test": "node tests/boss.test.cjs && node tests/presentation.test.cjs && node tests/coop.test.cjs && node tests/flow.test.cjs"
+    "test": "node tests/boss.test.cjs && node tests/presentation.test.cjs && node tests/coop.test.cjs && node tests/flow.test.cjs && node tests/feel.test.cjs"
   },
   "devDependencies": {
     "@dcl/js-runtime": "7.33.0",

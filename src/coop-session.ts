@@ -1,12 +1,13 @@
 import { BossGame, Event, Target } from './boss-game'
 
-const WORLD_KEYS = ['state','room','spawned','defeated','spawnTimer','hp','health','phase','timer','stateDuration','elapsed','shots','hits','score','best','attack','weak','interrupts','stagger','required','impactDone','barrageReleased','finalUsed','feedback','feedbackTime','generators','enemies','debris'] as const
-const SHARED_EVENTS: Event[] = ['hurt','interrupt','bell','phase','win','charge','impact']
+const WORLD_KEYS = ['state','room','spawned','defeated','spawnTimer','hp','health','phase','timer','stateDuration','elapsed','shots','hits','score','best','attack','weak','interrupts','stagger','required','impactDone','barrageReleased','finalUsed','feedback','feedbackTime','combo','comboTimer','maxCombo','kills','headshots','perfects','hitSerial','hitPoints','hitKind','generators','enemies','debris'] as const
+const SHARED_EVENTS: Event[] = ['hurt','interrupt','bell','phase','win','charge','impact','kill','combo','lose']
+const ALL_EVENTS: string[] = ['shot','hit','armor','reload','loaded','hurt','interrupt','bell','phase','win','charge','impact','crit','kill','combo','perfect','jam','lose']
 type Packet = Record<string, any>
 type Input = { held:boolean; target:Target; reload:number }
 type Effect = { id:number; event:Event }
 export type Lobby = { id:string; owner:string; name:string; seen:number }
-const validTarget=(t:unknown):t is Target => t===null || (typeof t==='number'&&Number.isInteger(t)&&t>=0&&t<6) || (typeof t==='string'&&/^(left|right|head|body|enemy:[0-3]|generator:[01])$/.test(t))
+const validTarget=(t:unknown):t is Target => t===null || (typeof t==='number'&&Number.isInteger(t)&&t>=0&&t<6) || (typeof t==='string'&&/^(left|right|head|body|enemy:[0-3]|skull:[0-3]|generator:[01])$/.test(t))
 
 /** Two-seat, host-authoritative party. Transport is injected for deterministic tests. */
 export class CoopSession {
@@ -92,7 +93,7 @@ export class CoopSession {
     Object.assign(this.game,{ammo:p.weapon.ammo,reloadLeft:p.weapon.reloadLeft,cooldown:p.weapon.cooldown})
     if(this.stage==='playing'&&!this.started){this.started=true;this.onStart()}
     if(Array.isArray(p.effects))for(const e of p.effects.slice(-32)) {
-      if(Number.isSafeInteger(e.id)&&e.id>this.seenEffect&&['shot','hit','armor','reload','loaded','hurt','interrupt','bell','phase','win','charge','impact'].includes(e.event)){
+      if(Number.isSafeInteger(e.id)&&e.id>this.seenEffect&&ALL_EVENTS.includes(e.event)){
         this.seenEffect=e.id;this.onLocalEffect(e.event)
       }
     }
