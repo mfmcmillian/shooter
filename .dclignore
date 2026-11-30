@@ -36,3 +36,27 @@ images/exit-route-*.png
 images/intro-orbit.png
 images/intro-capture.png
 images/intro-overseer.png
+
+# Earlier iterations of the rooms and boss that no scene code loads. They stay in the repository
+# for reference (some tests still measure them) but must not count against the 15 MB parcel limit.
+models/Overseer.glb
+models/observation/meshy-lab-props.glb
+models/observation/control-room-detailed.glb
+models/observation/capture-window-room.glb
+models/observation/control-server.glb
+models/observation/control-generator.glb
+models/observation/capture-room-dome.glb
+models/observation/capture-room.glb
+models/observation/dome-pod.glb
+models/observation/control-bulkhead.glb
+models/observation/control-room-shell.glb
+models/observation/chamber.glb
+images/lab-zones-atlas.jpg
+images/abducted-machines.jpg
+images/abducted-floor.jpg
+images/observation-earth.png
+images/lab-equipment.jpg
+images/lab-equipment-neutral.jpg
+images/ship-panels.jpg
+images/player-select-cinematic.jpg
+images/aim-reticle.png
