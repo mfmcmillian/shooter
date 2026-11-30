@@ -312,12 +312,17 @@ function Vitals() {
   </UiEntity>
 }
 
-/** Top right: the score, and on a phone the pause button, which a desktop has a key for. */
+/** Top right: the run's time and the score, and on a phone the pause button, which a desktop has a key for. */
 function Score() {
   const b = bounds()
   return <UiEntity uiTransform={{ positionType: 'absolute', position: { right: b.right, top: b.top }, height: 96, flexDirection: 'row', alignItems: 'flex-start', opacity: 1 - view.cine, pointerFilter: GHOST }}>
+    {!view.mobile && <UiEntity uiTransform={{ width: 130, height: 80, flexDirection: 'column', alignItems: 'flex-end', pointerFilter: GHOST }}>
+      <Txt value="TIME" size={18} face={BODY} color={VIOLET} align="middle-right" width={130} height={24} shadow />
+      <Txt value={game.runTime} size={40} align="middle-right" width={130} height={50} shadow />
+    </UiEntity>}
     <UiEntity uiTransform={{ width: 240, height: 80, flexDirection: 'column', alignItems: 'flex-end', pointerFilter: GHOST }}>
-      <Txt value="SCORE" size={18} face={BODY} color={VIOLET} align="middle-right" width={240} height={24} shadow />
+      {/* A phone has no room beside the objective for a second column, so there the time takes the label's place. */}
+      <Txt value={view.mobile ? game.runTime : 'SCORE'} size={view.mobile ? 22 : 18} face={BODY} color={view.mobile ? PAPER : VIOLET} align="middle-right" width={240} height={24} shadow />
       <Txt value={String(game.score)} size={40} align="middle-right" width={240} height={50} shadow />
     </UiEntity>
     {view.mobile && <Btn id="pause" label="" icon="pause" action={pause} width={112} height={84} margin={{ left: 12 }} />}
