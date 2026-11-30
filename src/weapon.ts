@@ -12,6 +12,14 @@ let reloading = false
 
 // Matches the exported Muzzle emitter node after the camera-relative rest pose.
 export const muzzleOffset = Vector3.create(.34, -.268, 1.009)
+const REST = weaponPose(0, 0, RELOAD_TIME)
+const BARREL = Vector3.create(muzzleOffset.x - REST.x, muzzleOffset.y - REST.y, muzzleOffset.z - REST.z)
+
+/** Camera-space muzzle position once the gun has turned toward the reticle. */
+export function muzzleAt(aimPitch: number, aimYaw: number) {
+  const barrel = Vector3.rotate(BARREL, Quaternion.fromEulerDegrees(aimPitch, aimYaw, 0))
+  return Vector3.create(REST.x + barrel.x, REST.y + barrel.y, REST.z + barrel.z)
+}
 
 export function createWeapon() {
   weapon = engine.addEntity()
@@ -38,7 +46,9 @@ export function updateWeapon(
   rotation: Quaternion,
   shown: boolean,
   shot: number,
-  reload: number
+  reload: number,
+  aimPitch = 0,
+  aimYaw = 0
 ) {
   VisibilityComponent.getMutable(weapon).visible = shown
   const nextReloading = shown && reload > 0
@@ -52,8 +62,9 @@ export function updateWeapon(
     origin,
     Vector3.rotate(Vector3.create(pose.x, pose.y, pose.z), rotation)
   )
+  // The gun stays in the corner of the frame and turns in place toward the reticle.
   transform.rotation = Quaternion.multiply(
-    rotation,
+    Quaternion.multiply(rotation, Quaternion.fromEulerDegrees(aimPitch, aimYaw, 0)),
     Quaternion.fromEulerDegrees(pose.pitch, pose.yaw, pose.roll)
   )
 }

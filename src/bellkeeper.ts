@@ -1,46 +1,71 @@
-import { engine, Entity, Transform, MeshRenderer, Material, MaterialTransparencyMode, VisibilityComponent, VirtualCamera, MainCamera, InputModifier, PrimaryPointerInfo, PointerLock, UiCanvasInformation, inputSystem, InputAction, PointerEventType, AudioSource, Animator, GltfContainer, GltfContainerLoadingState, LoadingState } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshRenderer, Material, MaterialTransparencyMode, VisibilityComponent, VirtualCamera, MainCamera, InputModifier, PrimaryPointerInfo, PointerLock, UiCanvasInformation, inputSystem, InputAction, PointerEventType, Animator, GltfContainer, GltfContainerLoadingState, LoadingState } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color3, Color4 } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { getPlayer } from '@dcl/sdk/src/players'
+import { isMobile } from '@dcl/sdk/platform'
 import { CoopSession } from './coop-session'
-import { BossGame, Target, Vec, raySphere, clamp } from './boss-game'
+import { BossGame, Target, Vec, HitKind, raySphere, clamp } from './boss-game'
 import { setupBossUi } from './boss-ui'
 import { bossSockets } from './boss-sockets'
 import { ALIEN_CLIP_SECONDS, ATTACK_CONTACT } from './alien-animation'
 import {createObservation,updateObservation} from './observation'
 import {createCaptureBay,updateCaptureBay} from './capture-bay'
 import {createControlRoom,updateControlRoom,generatorPositions} from './control-room'
-import {smooth} from './presentation'
-import {createWeapon,updateWeapon,muzzleOffset} from './weapon'
+import {smooth,saturate,approach,aimStep,uiMetrics,dollyFor} from './presentation'
+import {createWeapon,updateWeapon,muzzleAt} from './weapon'
 import {intro,createIntro,startIntro,stopIntro,updateIntro} from './intro'
+import {createFx,updateFx,stopFx,setFxEnabled,fxImpact,fxKill,fxShock,fxShatter,fxAura,fxTrails,fxEmbers,fxAmbient,ImpactKind} from './fx'
+import {createAtmosphere,updateAtmosphere,setAtmosphereEnabled,moodFor} from './atmosphere'
+import {createAudio,updateAudio,stopAudio,playCue,setMuted,setMusicEnabled,setMusic,setSiren,Cue} from './audio'
 
 export const game=new BossGame()
 let coopBus:MessageBus
 export const coop=new CoopSession(game,p=>coopBus.emit('abducted-party-v1',p),()=>{
   const p=getPlayer();return {id:p?.userId?.toLowerCase()||'',name:p?.name||'Player'}
 })
-export const view={awaitingIntro:true,seated:false,intro:false,selectPlayers:false,coopLobby:false,muted:false,aimX:.5,aimY:.5,width:1280,height:720,hit:0,hurt:0,shot:0,hoverUi:false,target:false,fade:0,callout:'',calloutTime:0,impact:0,markX:0,markY:0,markSize:80,markVisible:false}
+export type Pop={x:number;y:number;text:string;kind:HitKind;age:number}
+export const POP_SECONDS=.85
+/**
+ * Everything the HUD draws. `width`/`height` are the real canvas in pixels; `uiWidth`/`uiHeight`
+ * are the same canvas in the HUD's own units, which is what every on-screen position uses.
+ */
+export const view={
+  awaitingIntro:true,seated:false,intro:false,selectPlayers:false,coopLobby:false,
+  muted:false,music:true,reduced:false,cinematic:true,
+  aimX:.5,aimY:.5,width:1280,height:720,uiWidth:1920,uiHeight:1080,locked:false,mobile:false,
+  hit:0,hitKind:'hit' as HitKind,hurt:0,shot:0,spread:0,hoverUi:false,target:false,critical:false,
+  fade:0,cine:0,flash:0,perfect:0,comboPulse:0,clock:0,
+  callout:'',calloutTime:0,calloutAge:0,impact:0,
+  markX:0,markY:0,markSize:80,markVisible:false,
+  pops:[] as Pop[]
+}
+// A scene camera reads its field of view once, when it becomes active, so the lens is fixed and
+// emphasis comes from moving the camera instead.
+const FOV=60,HALF_FOV=Math.tan(FOV*Math.PI/360)
+const LEAN_YAW=3,LEAN_PITCH=2,GUN_FOLLOW=.7
 let origin=Vector3.create(8,2.7,2), rotation=Quaternion.fromEulerDegrees(-5.5,0,0),shownRoom=1
 const minions:{root:Entity;active:boolean;hp:number;clip:string;reaction:number;death:number}[]=[]
 let camera:Entity,boss:Entity,model:Entity,leftWeak:Entity,rightWeak:Entity,flash:Entity,trace:Entity
-let pendingShot=false
-let time=0,bossX=8,bossY=0,audioIndex=0,traceTime=0,lastStage=0
+let pendingShot=false,lockWanted=false,lastHitSerial=0
+let time=0,bossX=8,bossY=0,traceTime=0,lastStage=0,whooshIn=0,blastIn=0
 let clip='Idle',clipTime=0,clipSpeed=1,previousState='',modelLoadState=-1
 const sockets:Vec[]=[Vector3.Zero(),Vector3.Zero(),Vector3.Zero(),Vector3.Zero()]
 const localSockets:Vec[]=[Vector3.Zero(),Vector3.Zero(),Vector3.Zero(),Vector3.Zero()]
-let bossZ=11.6,shake=0,recoil=0,stumble=0,shockLife=0,shockOrigin=Vector3.Zero(),cameraFov=60
-const fragments:{entity:Entity;life:number;velocity:Vec;spin:number}[]=[],shockRing:Entity[]=[]
-const audio:Entity[]=[],debris:Entity[]=[],sparks:{entity:Entity;life:number;velocity:Vec}[]=[]
-const gold=Color4.create(.55,1,.08,1),red=Color4.create(.75,.12,1,1),stone=Color4.create(.38,.5,.55,1),cyan=Color4.create(.08,.9,1,1)
+let bossZ=11.6,shake=0,recoil=0,stumble=0,dolly=0,leanYaw=0,leanPitch=0,gunPitch=0,gunYaw=0
+const debris:{entity:Entity;active:boolean;hp:number}[]=[]
+let seenGenerators=[4,4]
+const gold=Color4.create(.55,1,.08,1),stone=Color4.create(.38,.5,.55,1),cyan=Color4.create(.08,.9,1,1)
 function named(name:string) {const e=engine.getEntityOrNullByName(name);if(e===null)throw new Error(`Missing scene entity: ${name}`);return e}
 // Group roots must propagate visibility; otherwise inactive-room walls still render.
 function visible(entity:Entity,value:boolean) {VisibilityComponent.createOrReplace(entity,{visible:value,propagateToChildren:true})}
 function material(e:Entity,c:Color4,glow=.65) {Material.setPbrMaterial(e,{albedoColor:c,roughness:.65,emissiveColor:{r:c.r,g:c.g,b:c.b},emissiveIntensity:Math.max(.65,glow)})}
 function box(p:Vec,s:Vec,c:Color4) {const e=engine.addEntity();Transform.create(e,{position:p,scale:s});MeshRenderer.setBox(e);material(e,c);return e}
-function sound(name:string) {
-  if(view.muted)return
-  const e=audio[audioIndex++%audio.length]
-  AudioSource.createOrReplace(e,{audioClipUrl:`sounds/${name}.wav`,playing:true,loop:false,volume:name==='shot'?.3:.55})
+function sound(name:Cue) {playCue(name)}
+const menuOpen=()=>view.selectPlayers||view.coopLobby
+function resetFeel(){
+  shake=0;recoil=0;stumble=0;dolly=0;leanYaw=0;leanPitch=0;whooshIn=0;blastIn=0;traceTime=0
+  view.hit=0;view.hurt=0;view.shot=0;view.spread=0;view.calloutTime=0;view.impact=0;view.flash=0;view.perfect=0;view.comboPulse=0
+  view.pops.length=0;view.markVisible=false;lastHitSerial=0
 }
 export function enter(bossOnly=false) {
   const p=Transform.getOrNull(engine.PlayerEntity)?.position
@@ -51,9 +76,7 @@ export function enter(bossOnly=false) {
   Transform.getMutable(camera).rotation=rotation
   MainCamera.createOrReplace(engine.CameraEntity,{virtualCameraEntity:camera})
   InputModifier.createOrReplace(engine.PlayerEntity,{mode:InputModifier.Mode.Standard({disableAll:true})})
-  playBossClip('Idle');previousState='';bossZ=11.6;shake=0;recoil=0;stumble=0;view.calloutTime=0;shockLife=0
-  for(const piece of fragments){piece.life=0;visible(piece.entity,false)}
-  for(const e of shockRing)visible(e,false)
+  playBossClip('Idle');previousState='';bossZ=11.6;resetFeel()
   stopIntro();view.intro=!bossOnly
   if(bossOnly)game.start(true);else{game.stop();startIntro(view.muted)}
   lastStage=0;console.log('ABDUCTED: run started')
@@ -76,20 +99,39 @@ export function leave() {
   coop.leave();view.selectPlayers=false;view.coopLobby=false
   stopIntro();view.intro=false
   const main=MainCamera.getMutableOrNull(engine.CameraEntity);if(main)main.virtualCameraEntity=undefined
-  InputModifier.deleteFrom(engine.PlayerEntity);view.seated=false;view.hoverUi=false;game.stop();view.hit=0;view.hurt=0;view.shot=0;view.calloutTime=0;view.impact=0;view.markVisible=false;traceTime=0;shake=0
-  for(const e of audio){const a=AudioSource.getMutableOrNull(e);if(a)a.playing=false}
+  InputModifier.deleteFrom(engine.PlayerEntity);view.seated=false;view.hoverUi=false;game.stop();resetFeel()
+  stopAudio();stopFx()
   console.log('BELLKEEPER: exited; camera and movement restored')
 }
-export function toggleMute() {view.muted=!view.muted;if(view.muted)for(const e of audio){const a=AudioSource.getMutableOrNull(e);if(a)a.playing=false}}
-function burst(p:Vec) {
-  for(let i=0;i<sparks.length;i++) {const s=sparks[i];s.life=.2+i*.015;s.velocity=Vector3.create(Math.sin(i*2.4)*2,Math.cos(i*1.7)*2,Math.cos(i*2.4)*2);Transform.getMutable(s.entity).position=p;visible(s.entity,true)}
+export function toggleMute() {view.muted=!view.muted;setMuted(view.muted)}
+export function toggleMusic() {view.music=!view.music;setMusicEnabled(view.music)}
+/** Reduced effects: no particles, no screen flashes, a third of the camera shake. */
+export function toggleReduced() {view.reduced=!view.reduced;setFxEnabled(!view.reduced)}
+/** Scene sky, fog and key light on, or the Explorer's own lighting. */
+export function toggleCinematic() {view.cinematic=!view.cinematic;setAtmosphereEnabled(view.cinematic)}
+export function uiClick() {sound('click')}
+function impactKind(target:Target):ImpactKind {
+  if(typeof target==='number')return 'armor'
+  if(target===null||target==='body')return 'boss'
+  if(target==='left'||target==='right')return 'weak'
+  if(target==='head')return game.vulnerable?'crit':'boss'
+  if(target.startsWith('skull'))return 'crit'
+  if(target.startsWith('generator'))return game.state==='shield'?'weak':'armor'
+  return 'flesh'
+}
+/** True for the spots that pay extra, so the reticle can say so before the shot. */
+function isCritical(target:Target) {
+  if(typeof target!=='string')return false
+  return target.startsWith('skull')||target==='left'||target==='right'||(target==='head'&&game.vulnerable)||(target.startsWith('generator')&&game.state==='shield')
 }
 export function main() {
   coopBus=new MessageBus()
   coopBus.on('abducted-party-v1',(packet,sender)=>coop.receive(packet,sender.toLowerCase()))
   coop.onStart=()=>{view.selectPlayers=false;view.coopLobby=false;view.hoverUi=false;view.aimX=.5;view.aimY=.5}
   coop.onDisconnect=()=>{view.selectPlayers=true;view.coopLobby=false;view.hoverUi=false}
-  camera=named('Game camera');VirtualCamera.createOrReplace(camera,{fov:60});Transform.getMutable(camera).rotation=rotation
+  camera=named('Game camera');VirtualCamera.createOrReplace(camera,{fov:FOV});Transform.getMutable(camera).rotation=rotation
+  // The component must exist before the scene can ask for the cursor to be captured or released.
+  PointerLock.createOrReplace(engine.CameraEntity,{isPointerLocked:false})
 
   // Old prototype panels must not sit in front of the replacement window room.
   for(const name of ['Entrance far wall','Entrance side 3','Entrance side 13','Entrance door','Entrance door seam','Entrance title']){
@@ -103,10 +145,11 @@ export function main() {
   createCaptureBay()
   createControlRoom()
   createIntro()
+  createAtmosphere()
+  createFx()
+  createAudio()
   for(const name of ['Approach entrance','Approach chapel']){const e=engine.getEntityOrNullByName(name);if(e!==null)engine.removeEntity(e)}
-  for(let i=0;i<6;i++){const e=engine.addEntity();Transform.create(e,{position:origin});audio.push(e)}
-  for(let i=0;i<6;i++){const e=box(origin,Vector3.create(.6,.6,.6),stone);visible(e,false);debris.push(e)}
-  for(let i=0;i<10;i++){const e=box(origin,Vector3.create(.045,.045,.14),gold);material(e,gold,2);visible(e,false);sparks.push({entity:e,life:0,velocity:Vector3.Zero()})}
+  for(let i=0;i<6;i++){const e=box(origin,Vector3.create(.6,.6,.6),stone);visible(e,false);debris.push({entity:e,active:false,hp:-1})}
   createWeapon()
   flash=engine.addEntity();Transform.create(flash,{position:origin});MeshRenderer.setPlane(flash)
     const burstTexture=Material.Texture.Common({src:'images/muzzle-burst.png'})
@@ -123,29 +166,50 @@ export function main() {
   game.onEvent=(event)=>{
     sound(event)
     if(event==='hurt'){view.hurt=.65;shake=Math.max(shake,.65)}
-    if(event==='hit'){view.hit=.15;if(game.room===3)recoil=.13}
-    if(event==='shot'){view.shot=.09;pendingShot=true}
+    if(event==='hit'&&game.room===3)recoil=.13
+    if(event==='crit'&&game.room===3)recoil=.2
+    if(event==='kill')shake=Math.max(shake,.1)
+    if(event==='combo'){view.comboPulse=.6;callout(`COMBO x${game.multiplier}`,.9)}
+    if(event==='perfect')view.perfect=.7
+    if(event==='shot'){view.shot=.09;view.spread=1;pendingShot=true}
     if(event==='armor'){callout('ARMORED',.35)}
-    if(event==='impact'){shake=.55;view.impact=.16;shockwave();shatter(false);callout(game.attackClip==='Leap'?'LEAP IMPACT':'HEAVY IMPACT',.7)}
-    if(event==='interrupt'&&game.room===3){playBossClip('Hit');stumble=1;shake=.18;shatter(true);callout('ATTACK BROKEN!',1.1)}
-    if(event==='phase'&&game.room===3){playBossClip('Hit');stumble=1.3;shake=.35;shatter(true);callout(game.phase===2?'ARMOR SHATTERED':'OVERDRIVE',1.6);console.log(`BELLKEEPER: phase ${game.phase}`)}
-    if(event==='interrupt'&&game.room===2){shake=.2;callout(game.state==='shield'?'SHIELD CORES EXPOSED':'GENERATOR DISABLED',1)}
+    if(event==='impact'){shake=.55;view.impact=.16;fxShock(Vector3.create(bossX,.7,bossZ-1));callout(game.attackClip==='Leap'?'LEAP IMPACT':'HEAVY IMPACT',.7)}
+    if(event==='interrupt'&&game.room===3){playBossClip('Hit');stumble=1;shake=.18;fxShatter(sockets[3]);callout('ATTACK BROKEN',1.1)}
+    if(event==='phase'&&game.room===3){playBossClip('Hit');stumble=1.3;shake=.35;view.flash=.35;fxShatter(sockets[3],true);sound('explosion');callout(game.phase===2?'ARMOR SHATTERED':'OVERDRIVE',1.6);console.log(`BELLKEEPER: phase ${game.phase}`)}
+    if(event==='interrupt'&&game.room===2){
+      shake=.2
+      const down=game.generators.findIndex((h,i)=>h===0&&seenGenerators[i]>0)
+      if(down<0)callout('SHIELD CORES EXPOSED',1)
+      else{fxShatter(generatorPositions[down]);sound('explosion');callout('GENERATOR DISABLED',1)}
+    }
     if(event==='phase'&&game.room===2){shake=.3;callout('LOCKDOWN LIFTED',1.5)}
-    if(event==='win'){shockwave();shatter(true);shake=.2;callout('CONTAINMENT BROKEN',2);console.log(`BELLKEEPER: victory score=${game.score}`)}
+    if(event==='win'){fxShatter(sockets[3],true);shake=.2;callout('CONTAINMENT BROKEN',2);console.log(`BELLKEEPER: victory score=${game.score}`)}
   }
   coop.install()
   setupBossUi();engine.addSystem(update)
   console.log('BELLKEEPER: scene ready; 3-phase boss, direct gunfire, 12-round magazine')
 }
+/** Runs once per logical state change, for cues that belong to the moment rather than to a shot. */
+function onState(state:string) {
+  if(state==='travel'){sound('door');whooshIn=1.4}
+  if(state==='dying'){sound('explosion');view.flash=.4;shake=.4;blastIn=.55;fxShatter(sockets[3],true)}
+}
 function update(raw:number) {
-  const dt=Math.min(raw,.05);time+=dt;view.hit=Math.max(0,view.hit-dt);view.hurt=Math.max(0,view.hurt-dt);view.shot=Math.max(0,view.shot-dt);traceTime=Math.max(0,traceTime-dt)
-  shake=Math.max(0,shake-dt);recoil=Math.max(0,recoil-dt);stumble=Math.max(0,stumble-dt);view.calloutTime=Math.max(0,view.calloutTime-dt);view.impact=Math.max(0,view.impact-dt)
+  const dt=Math.min(raw,.05);time+=dt;view.clock=time
+  view.hit=Math.max(0,view.hit-dt);view.hurt=Math.max(0,view.hurt-dt);view.shot=Math.max(0,view.shot-dt);traceTime=Math.max(0,traceTime-dt)
+  view.spread=approach(view.spread,0,9,dt);view.flash=Math.max(0,view.flash-dt);view.perfect=Math.max(0,view.perfect-dt);view.comboPulse=Math.max(0,view.comboPulse-dt)
+  shake=Math.max(0,shake-dt);recoil=Math.max(0,recoil-dt);stumble=Math.max(0,stumble-dt);view.impact=Math.max(0,view.impact-dt)
+  if(view.calloutTime>0){view.calloutTime=Math.max(0,view.calloutTime-dt);view.calloutAge+=dt}
+  for(let i=view.pops.length-1;i>=0;i--){view.pops[i].age+=dt;if(view.pops[i].age>=POP_SECONDS)view.pops.splice(i,1)}
+  if(whooshIn>0){whooshIn-=dt;if(whooshIn<=0&&game.state==='travel')sound('whoosh')}
+  if(blastIn>0&&game.state==='dying'){blastIn-=dt;if(blastIn<=0){blastIn=.6;shake=Math.max(shake,.22);sound('explosion');fxShatter(sockets[Math.floor(time*7)%4])}}
   if(inputSystem.isTriggered(InputAction.IA_SECONDARY,PointerEventType.PET_DOWN)&&view.seated)leave()
   else if(inputSystem.isTriggered(InputAction.IA_PRIMARY,PointerEventType.PET_DOWN)) {if(intro.active)skipIntro();else if(!view.seated||game.state==='won'||game.state==='lost')enter();else if(!view.selectPlayers&&!view.coopLobby)reloadWeapon()}
-  if(view.selectPlayers||view.coopLobby){
+  if(menuOpen()){
     if(inputSystem.isTriggered(InputAction.IA_ACTION_3,PointerEventType.PET_DOWN))choosePlayers(1)
     else if(inputSystem.isTriggered(InputAction.IA_ACTION_4,PointerEventType.PET_DOWN))choosePlayers(2)
   }
+  if(view.seated&&inputSystem.isTriggered(InputAction.IA_ACTION_5,PointerEventType.PET_DOWN))toggleMute()
   const player=Transform.getOrNull(engine.PlayerEntity)?.position
   if(view.awaitingIntro)enter()
   if(view.seated&&player&&(player.x<0||player.x>16||player.z<0||player.z>16))leave()
@@ -156,48 +220,69 @@ function update(raw:number) {
   updateCamera(dt)
   updateIntro(raw,origin,rotation,view.width/view.height,view.muted)
   if(view.intro&&intro.mode==='done')finishIntro()
+  view.mobile=isMobile()
   const canvas=UiCanvasInformation.getOrNull(engine.RootEntity)
-  if(canvas){view.width=canvas.width;view.height=canvas.height}
-  const info=PrimaryPointerInfo.getOrNull(engine.RootEntity),locked=PointerLock.getOrNull(engine.CameraEntity)?.isPointerLocked??true
-  // The locked Explorer cursor sits at center. Only an unlocked cursor has absolute coordinates.
-  const cursor=locked?undefined:info?.screenCoordinates
-  view.aimX=cursor?cursor.x/view.width:.5
-  view.aimY=cursor?cursor.y/view.height:.5
-  const halfFov=Math.tan(cameraFov*Math.PI/360)
-  const dir=Vector3.normalize(Vector3.rotate(Vector3.create(
-    (view.aimX*2-1)*(view.width/view.height)*halfFov,
-    (1-view.aimY*2)*halfFov,
-    1
-  ),rotation))
+  if(canvas&&canvas.width>0&&canvas.height>0){view.width=canvas.width;view.height=canvas.height}
+  const ui=uiMetrics(view.width,view.height,view.mobile);view.uiWidth=ui.width;view.uiHeight=ui.height
+  // Capture the cursor for combat and hand it back for menus. This is a request made once per
+  // change, so Esc or a right-click still frees the cursor mid-fight.
+  const wantLock=!view.mobile&&view.seated&&!view.intro&&!menuOpen()&&game.active
+  if(wantLock!==lockWanted){lockWanted=wantLock;view.hoverUi=false;PointerLock.getMutable(engine.CameraEntity).isPointerLocked=wantLock}
+  const info=PrimaryPointerInfo.getOrNull(engine.RootEntity)
+  view.locked=!view.mobile&&(PointerLock.getOrNull(engine.CameraEntity)?.isPointerLocked??false)
+  // Light-gun aim. A captured cursor reports no position, only movement, so the reticle integrates
+  // it; a free cursor or a touch reports where it is, so the reticle goes there.
+  if(view.locked){
+    const delta=info?.screenDelta
+    if(delta){view.aimX=aimStep(view.aimX,delta.x,view.width);view.aimY=aimStep(view.aimY,delta.y,view.height)}
+  }else{
+    const at=info?.screenCoordinates
+    if(at){view.aimX=saturate(at.x/view.width);view.aimY=saturate(at.y/view.height)}
+  }
+  const aimLocal=Vector3.create((view.aimX*2-1)*(view.width/view.height)*HALF_FOV,(1-view.aimY*2)*HALF_FOV,1)
+  const dir=Vector3.normalize(Vector3.rotate(aimLocal,rotation))
+  gunYaw=Math.atan(aimLocal.x)*180/Math.PI*GUN_FOLLOW;gunPitch=-Math.atan(aimLocal.y)*180/Math.PI*GUN_FOLLOW
   animateBoss(dt)
   // Project the actual animated hit socket through the same camera used for aiming.
   const threat=game.enemies.filter(e=>e.active&&!e.attackDone&&(e.mode==='attack'||e.mode==='rush'&&e.progress>.72)).sort((a,b)=>b.progress-a.progress)[0]
   const mark=game.room<3&&threat?{x:threat.x,y:2.5,z:threat.z}:sockets[game.state==='windup'?(game.weak==='left'?1:2):0]
   const local=Vector3.rotate(Vector3.subtract(mark,origin),Quaternion.create(-rotation.x,-rotation.y,-rotation.z,rotation.w))
-  const focal=view.height/(2*Math.tan(cameraFov*Math.PI/360))
+  const focal=view.uiHeight/(2*HALF_FOV)
   view.markVisible=local.z>.1&&(game.room<3?!!threat:game.state==='windup'||game.state==='exposed'||game.state==='final')
-  if(view.markVisible){view.markX=view.width/2+local.x/local.z*focal;view.markY=view.height/2-local.y/local.z*focal;view.markSize=clamp(focal*(game.state==='windup'?.96:1.3)/local.z,38,180)}
+  if(view.markVisible){view.markX=view.uiWidth/2+local.x/local.z*focal;view.markY=view.uiHeight/2-local.y/local.z*focal;view.markSize=clamp(focal*(game.state==='windup'?.96:1.3)/local.z,56,270)}
   let target:Target=null,distance=14
   const offer=(value:Target,p:Vec,r:number)=>{const d=raySphere(origin,dir,p,r);if(d<distance){target=value;distance=d}}
   game.debris.forEach((d,i)=>{if(d.active)offer(i,d,.55)})
-  game.enemies.forEach((e,i)=>{if(e.active){offer(`enemy:${i}`,{x:e.x,y:1.1,z:e.z},.6);offer(`enemy:${i}`,{x:e.x,y:2,z:e.z},.4)}})
+  game.enemies.forEach((e,i)=>{if(e.active){offer(`enemy:${i}`,{x:e.x,y:1.1,z:e.z},.6);offer(`skull:${i}`,{x:e.x,y:2,z:e.z},.36)}})
   if(game.room===2&&(game.state==='wave'||game.state==='shield'))generatorPositions.forEach((p,i)=>{if(game.generators[i]>0)offer(`generator:${i}`,p,.5)})
   if(game.room===3&&game.active)offer('head',sockets[0],.65)
   if(game.state==='windup')offer(game.weak,sockets[game.weak==='left'?1:2],.48)
   if(game.room===3&&target===null){const d=raySphere(origin,dir,sockets[3],1.4);if(d<distance){target='body';distance=d}}
   coop.tick(dt,fireHeld,target)
-  view.target=target!==null
+  view.target=target!==null;view.critical=isCritical(target)
   if(view.seated&&fireHeld&&coop.role!=='guest')game.shoot(target)
+  const muzzle=Vector3.add(origin,Vector3.rotate(muzzleAt(gunPitch,gunYaw),rotation))
   if(view.seated&&pendingShot) {
     pendingShot=false
-    const impact=Vector3.add(origin,Vector3.scale(dir,distance)),muzzle=Vector3.add(origin,Vector3.rotate(muzzleOffset,rotation))
+    const impact=Vector3.add(origin,Vector3.scale(dir,distance))
     const t=Transform.getMutable(trace);t.position=Vector3.scale(Vector3.add(muzzle,impact),.5);t.rotation=Quaternion.fromLookAt(muzzle,impact);t.scale=Vector3.create(.015,.015,Vector3.distance(muzzle,impact));traceTime=.045
-    if(target!==null)burst(impact)
+    if(target!==null)fxImpact(impact,impactKind(target))
   }
-  updateWeapon(origin,rotation,view.seated&&!view.intro&&game.active&&game.state!=='travel'&&!(game.room===3&&game.state==='intro'),view.shot,game.reloadLeft);
+  if(game.hitSerial<lastHitSerial)lastHitSerial=game.hitSerial
+  if(game.hitSerial!==lastHitSerial){
+    lastHitSerial=game.hitSerial
+    if(view.seated){
+      view.hit=.2;view.hitKind=game.hitKind
+      // Score numbers fan out from the reticle so a burst of hits stays legible.
+      const n=view.pops.length
+      if(n>=6)view.pops.shift()
+      view.pops.push({x:view.aimX*view.uiWidth+46+(n%3)*16,y:view.aimY*view.uiHeight-54-(n%2)*22,text:`+${game.hitPoints}`,kind:game.hitKind,age:0})
+    }
+  }
+  updateWeapon(origin,rotation,view.seated&&!view.intro&&game.active&&game.state!=='travel'&&!(game.room===3&&game.state==='intro'),view.shot,game.reloadLeft,gunPitch,gunYaw)
   visible(flash,view.seated&&view.shot>0);visible(trace,view.seated&&traceTime>0)
   const flashTransform=Transform.getMutable(flash),burstSize=.14+.18*Math.min(1,view.shot/.09)
-    flashTransform.position=Vector3.add(origin,Vector3.rotate(muzzleOffset,rotation))
+    flashTransform.position=muzzle
     flashTransform.rotation=Quaternion.multiply(rotation,Quaternion.fromEulerDegrees(0,0,(game.shots%8)*45))
     flashTransform.scale=Vector3.create(burstSize,burstSize,1)
   game.enemies.forEach((e,i)=>{
@@ -215,37 +300,45 @@ function update(raw:number) {
       const t=Transform.getMutable(m.root)
       t.position=Vector3.create(e.x,.22,e.z)
       t.rotation=Quaternion.fromEulerDegrees(0,e.yaw,0)
-    }else if(m.active&&e.hp<=0){m.death=1.6;play('Death')}
+    }else if(m.active&&e.hp<=0){m.death=1.6;play('Death');fxKill(Vector3.create(e.x,1.5,e.z))}
     visible(m.root,e.active||m.death>0)
     m.active=e.active;m.hp=e.hp
   })
+  const trails:Vec[]=[]
   game.debris.forEach((d,i)=>{
-    visible(debris[i],d.active)
+    const piece=debris[i]
+    if(piece.active!==d.active){
+      visible(piece.entity,d.active)
+      if(!d.active&&d.hp<=0&&view.seated)fxKill(Vector3.create(d.x,d.y,d.z))
+      piece.active=d.active;piece.hp=-1
+    }
     if(!d.active)return
-    const t=Transform.getMutable(debris[i]);t.position=Vector3.create(d.x,d.y,d.z);t.rotation=Quaternion.fromEulerDegrees(d.age*90,i*30+d.age*80,20)
-    material(debris[i],d.hp===1?gold:stone,d.hp===1?.5:0)
+    trails.push(d)
+    const t=Transform.getMutable(piece.entity);t.position=Vector3.create(d.x,d.y,d.z);t.rotation=Quaternion.fromEulerDegrees(d.age*90,i*30+d.age*80,20)
+    if(piece.hp!==d.hp){piece.hp=d.hp;material(piece.entity,d.hp===1?gold:stone,d.hp===1?.5:0)}
   })
-  sparks.forEach(s=>{if(s.life<=0)return;s.life-=dt;const t=Transform.getMutable(s.entity);t.position=Vector3.add(t.position,Vector3.scale(s.velocity,dt));if(s.life<=0)visible(s.entity,false)})
-  updateBossEffects(dt)
+  seenGenerators=[...game.generators]
+  updateEffects(dt,trails)
 }
-function callout(text:string,duration:number){view.callout=text;view.calloutTime=duration}
-function shatter(bronze:boolean) {
-  if(fragments.length===0)for(let i=0;i<12;i++){const e=box(Vector3.Zero(),Vector3.create(.22,.3,.12),gold);fragments.push({entity:e,life:0,velocity:Vector3.Zero(),spin:i*37})}
-  for(let i=0;i<fragments.length;i++){
-    const p=fragments[i],angle=i*2.4;p.life=1.3+(i%3)*.2
-    p.velocity=Vector3.create(Math.cos(angle)*3.5,2+(i%4)*.6,Math.sin(angle)*2.5-1)
-    Transform.getMutable(p.entity).position=Vector3.create(bossX,bronze?4.2:.8,bossZ-.5)
-    material(p.entity,bronze?Color4.create(.35,.12,.7,1):cyan,.7);visible(p.entity,true)
-  }
-}
-function shockwave(){
-  if(shockRing.length===0)for(let i=0;i<16;i++)shockRing.push(box(Vector3.Zero(),Vector3.create(.5,.05,.08),gold))
-  shockLife=.65;shockOrigin=Vector3.create(bossX,.66,bossZ-1)
-}
-function updateBossEffects(dt:number){
-  for(const p of fragments){if(p.life<=0)continue;p.life-=dt;p.velocity.y-=7*dt;const t=Transform.getMutable(p.entity);t.position=Vector3.add(t.position,Vector3.scale(p.velocity,dt));t.rotation=Quaternion.fromEulerDegrees(time*160+p.spin,time*120,p.spin);if(p.life<=0||t.position.y<.25){p.life=0;visible(p.entity,false)}}
-  shockLife=Math.max(0,shockLife-dt)
-  shockRing.forEach((e,i)=>{visible(e,view.seated&&game.room===3&&shockLife>0);if(shockLife<=0)return;const angle=i*Math.PI/8,radius=.7+(1-shockLife/.65)*4;const t=Transform.getMutable(e);t.position=Vector3.add(shockOrigin,Vector3.create(Math.sin(angle)*radius,0,Math.cos(angle)*radius));t.rotation=Quaternion.fromEulerDegrees(0,angle*180/Math.PI,0);t.scale=Vector3.create(radius*.4,.035,.065)})
+function callout(text:string,duration:number){view.callout=text;view.calloutTime=duration;view.calloutAge=0}
+/** Particles, sky, music: everything that follows the game state without changing it. */
+function updateEffects(dt:number,trails:Vec[]) {
+  const playing=view.seated&&!view.intro,mood=moodFor(shownRoom,game.state,game.phase)
+  const tense=mood==='danger'||mood==='overdrive'||(game.room===2&&game.state==='shield')
+  fxAmbient(playing?shownRoom:0,tense)
+  fxTrails(playing?trails:[])
+  fxAura(playing&&game.state==='windup'?sockets[game.weak==='left'?1:2]:null)
+  const hurtGenerator=game.room===2&&shownRoom===2&&game.state==='shield'?generatorPositions[game.generators.findIndex(h=>h>0&&h<4)]:undefined
+  const failing=game.room===3&&shownRoom===3&&game.active&&game.phase>=2&&game.state!=='intro'
+  fxEmbers(!playing?null:hurtGenerator?{x:hurtGenerator.x,y:hurtGenerator.y+.4,z:hurtGenerator.z}:failing?sockets[3]:null)
+  updateFx(dt)
+  updateAtmosphere(dt,mood,shownRoom===3)
+  const bossFight=shownRoom===3&&game.state!=='idle'
+  setMusic(playing?(bossFight?'boss':'ship'):'none',menuOpen()?.7:game.state==='won'||game.state==='lost'?.55:game.state==='travel'?.75:1)
+  setSiren(playing&&game.state==='final')
+  updateAudio(dt)
+  const cinematic=playing&&((game.room===3&&game.state==='intro')||game.state==='travel'||game.state==='dying')
+  view.cine=approach(view.cine,cinematic?1:0,5,dt);if(view.cine<.002)view.cine=0
 }
 function playBossClip(name:string,speed=1) {
   clip=name;clipTime=0;clipSpeed=speed
@@ -259,13 +352,14 @@ function animateBoss(dt:number) {
   if(load!==undefined&&load!==modelLoadState){modelLoadState=load;console.log(`BELLKEEPER: animated model loading=${load}`);if(load===LoadingState.FINISHED)console.log('BELLKEEPER: animated model loaded successfully')}
   if(game.state!==previousState) {
     if(game.state==='dying')playBossClip('Death')
-    else if(game.state==='windup'){playBossClip('Menace',ALIEN_CLIP_SECONDS.Menace/game.stateDuration);callout('BREAK THE ATTACK!',.8)}
+    else if(game.state==='windup'){playBossClip('Menace',ALIEN_CLIP_SECONDS.Menace/game.stateDuration);callout('BREAK THE ATTACK',.8)}
     else if(game.state==='slam')playBossClip(game.attackClip)
     else if(game.state==='barrage')playBossClip('Nova')
     else if(game.state==='transition')playBossClip('Nova',ALIEN_CLIP_SECONDS.Nova/game.stateDuration)
-    else if(game.state==='final'){playBossClip('Run');callout('FINISH HIM!',1.2);shake=.25}
+    else if(game.state==='final'){playBossClip('Run');callout('FINISH IT',1.2);shake=.25}
     else if(game.state==='intro')playBossClip(game.room===3?'Menace':'Idle')
     else if(game.state==='idle')playBossClip('Idle')
+    if(view.seated)onState(game.state)
     previousState=game.state
   }
   if(game.state==='final'&&game.timer<=ATTACK_CONTACT.Leap&&clip!=='Leap')playBossClip('Leap')
@@ -286,8 +380,9 @@ function animateBoss(dt:number) {
   }
   for(const [side,weak,index] of [['left',leftWeak,1],['right',rightWeak,2]] as const) {
     const charging=game.state==='windup'&&game.weak===side
-    Transform.getMutable(weak).position=localSockets[index]
     visible(weak,shownRoom===3&&charging)
+    if(!charging)continue
+    Transform.getMutable(weak).position=localSockets[index]
     material(weak,gold,2+Math.sin(time*12))
   }
   if(lastStage!==game.phase){lastStage=game.phase;console.log(`BELLKEEPER: hp=${game.hp}, phase=${game.phase}`)}
@@ -306,13 +401,17 @@ function updateCamera(dt=1/60) {
   updateObservation(dt,room,game.state,game.phase)
   updateCaptureBay(dt,room,view.seated&&!view.intro&&!view.muted)
   updateControlRoom(dt,room,game,view.seated&&!view.muted)
-  const kick=view.seated?shake:0
-  const desiredFov=game.state==='exposed'?55:game.state==='windup'?58:game.state==='slam'?64:game.state==='final'?66:60
-  cameraFov+=(desiredFov+kick*4-cameraFov)*(1-Math.exp(-6*dt))
-  origin=Vector3.add(pose.p,Vector3.create(Math.sin(time*65)*kick*.09,Math.sin(time*79)*kick*.07,0));rotation=Quaternion.fromEulerDegrees(pose.pitch+Math.sin(time*58)*kick*1.8,pose.yaw,Math.sin(time*47)*kick)
-  VirtualCamera.getMutable(camera).fov=cameraFov
+  const kick=view.seated?shake*(view.reduced?.3:1):0,aiming=view.seated&&game.combat
+  // Push in on an opening, pull back from a hit: the lens cannot zoom, so the camera travels.
+  const windup=game.state==='windup'?clamp(1-game.timer/game.stateDuration,0,1):0
+  dolly=approach(dolly,view.seated&&room===3&&game.room===3?dollyFor(game.state,windup):0,game.state==='slam'?9:4,dt)
+  // The view leans a little toward the reticle, and the muzzle climbs a touch with each shot.
+  leanYaw=approach(leanYaw,aiming?(view.aimX-.5)*LEAN_YAW:0,6,dt)
+  leanPitch=approach(leanPitch,aiming?(view.aimY-.5)*LEAN_PITCH:0,6,dt)
+  const climb=view.reduced?0:saturate(view.shot/.09)*.3,breath=view.seated&&!view.reduced?Math.sin(time*1.15)*.012:0
+  const yaw=pose.yaw+leanYaw
+  const forward=Vector3.rotate(Vector3.create(0,0,dolly),Quaternion.fromEulerDegrees(0,yaw,0))
+  origin=Vector3.add(Vector3.add(pose.p,forward),Vector3.create(Math.sin(time*65)*kick*.09,Math.sin(time*79)*kick*.07+breath,0))
+  rotation=Quaternion.fromEulerDegrees(pose.pitch+leanPitch-climb+Math.sin(time*58)*kick*1.8,yaw,Math.sin(time*47)*kick)
   if(view.seated){const t=Transform.getMutable(camera);t.position=origin;t.rotation=rotation}
-  for(const e of audio)Transform.getMutable(e).position=origin
 }
-
-
