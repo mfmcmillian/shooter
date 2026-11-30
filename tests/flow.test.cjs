@@ -13,10 +13,10 @@ const boss=load('src/boss-game.ts',{'./alien-animation':animation})
 const coop=load('src/coop-session.ts',{'./boss-game':boss})
 const atmosphere=load('src/atmosphere.ts',{'@dcl/sdk/ecs':{},'@dcl/sdk/math':{},'./presentation':presentation})
 const intro=new presentation.IntroTimeline()
-const introApi={intro,createIntro:no,startIntro:()=>intro.start(),stopIntro:()=>intro.stop(),updateIntro:dt=>intro.tick(dt,playback==='done'?15.9:.1,playback!=='error',playback==='error')}
+const introApi={intro,createIntro:no,startIntro:()=>intro.start(),stopIntro:()=>intro.stop(),updateIntro:dt=>intro.tick(dt,playback==='done'?29.9:.1,playback!=='error',playback==='error')}
 const runtime=load('src/bellkeeper.ts',{
  '@dcl/sdk/ecs':ecs,'@dcl/sdk/math':math,'@dcl/sdk/message-bus':{MessageBus:class {emit(){}on(){}}},'@dcl/sdk/src/players':{getPlayer:()=>({userId:'local',name:'Local'})},
- './coop-session':coop,'./boss-game':boss,'./boss-ui':{setupBossUi:no},'./boss-sockets':load('src/boss-sockets.ts'),'./alien-animation':animation,'./voice-lines':load('src/voice-lines.ts'),
+ './coop-session':coop,'./boss-game':boss,'./boss-ui':{setupBossUi:no,UI_IMAGES:[]},'./boss-sockets':load('src/boss-sockets.ts'),'./alien-animation':animation,'./voice-lines':load('src/voice-lines.ts'),
  './observation':{createObservation:no,updateObservation:no},'./capture-bay':{createCaptureBay:no,updateCaptureBay:no},'./control-room':{createControlRoom:no,updateControlRoom:no,generatorPositions:[]},'./presentation':presentation,'./weapon':{createWeapon:no,updateWeapon:no,muzzleAt:()=>vec()},'./intro':introApi,
  '@dcl/sdk/platform':{isMobile:()=>mobile},
  './fx':{createFx:no,updateFx:no,stopFx:no,setFxEnabled:v=>calls.push('fx:'+v),fxImpact:no,fxKill:no,fxShock:no,fxShatter:no,fxWisps:no,fxEmbers:no,fxBlast:no,fxAmbient:room=>{ambientRoom=room}},
@@ -127,7 +127,7 @@ runtime.choosePlayers(1);assert.notEqual(runtime.game.state,'idle');runtime.toMe
 assert(runtime.view.seated&&runtime.view.selectPlayers&&!runtime.view.intro,'A run returns to the main screen');assert.equal(runtime.game.state,'idle')
 assert.notEqual(ecs.MainCamera.getMutable(2).virtualCameraEntity,undefined,'The main screen keeps the game camera')
 runtime.leave();runtime.enter();playback='error';system(.02)
-assert.equal(intro.mode,'fallback');for(let i=0;i<810;i++)system(.02)
+assert.equal(intro.mode,'fallback');for(let i=0;i<1510;i++)system(.02)
 assert(runtime.view.selectPlayers,'Video failure fallback also reaches selection')
 // On a phone: no cursor to capture, the client's margins become the HUD's, and a touch on the aim pad is a shot.
 mobile=true;pressed=false
