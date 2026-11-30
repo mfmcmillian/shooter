@@ -8,11 +8,12 @@
     "build": "sdk-commands build",
     "upgrade-sdk": "npm install --save-dev @dcl/sdk@latest",
     "upgrade-sdk:next": "npm install --save-dev @dcl/sdk@next",
-    "test": "node tests/boss.test.cjs && node tests/presentation.test.cjs && node tests/coop.test.cjs && node tests/flow.test.cjs && node tests/feel.test.cjs && node tests/effects.test.cjs && sdk-commands build && node tests/runtime.test.cjs"
+    "test": "node tests/boss.test.cjs && node tests/board.test.cjs && node tests/presentation.test.cjs && node tests/coop.test.cjs && node tests/flow.test.cjs && node tests/feel.test.cjs && node tests/effects.test.cjs && sdk-commands build && node tests/runtime.test.cjs",
+    "server-logs": "sdk-commands scene-insights tail"
   },
   "devDependencies": {
-    "@dcl/js-runtime": "7.33.0",
-    "@dcl/sdk": "latest"
+    "@dcl/js-runtime": "7.34.1-45870774320.commit-456d0c1",
+    "@dcl/sdk": "^7.34.1-45870774320.commit-456d0c1"
   },
   "engines": {
     "node": ">=16.0.0",

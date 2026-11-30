@@ -33,7 +33,8 @@ function scene(drive, platform = 'desktop') {
     '~system/EngineApi': {
       crdtSendToRenderer: async ({ data }) => { run.sent += data.length; return { data: [] } },
       crdtGetState: async () => ({ hasEntities: true, data: [new Uint8Array(fs.readFileSync('main.crdt'))] }),
-      subscribe: async () => ({}), unsubscribe: async () => ({}), sendBatch: async () => ({ events: [] })
+      subscribe: async () => ({}), unsubscribe: async () => ({}), sendBatch: async () => ({ events: [] }),
+      isServer: async () => ({ isServer: false })
     },
     '~system/Runtime': {
       getRealm: async () => ({ realmInfo: { baseUrl: 'http://localhost:8000', realmName: 'LocalPreview', networkId: 0, commsAdapter: '', isPreview: true } }),

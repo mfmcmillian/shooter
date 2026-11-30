@@ -18,6 +18,7 @@ import {createFx,updateFx,stopFx,setFxEnabled,fxImpact,fxKill,fxShock,fxShatter,
 import {createAtmosphere,updateAtmosphere,setAtmosphereEnabled,moodFor} from './atmosphere'
 import {createAudio,updateAudio,stopAudio,playCue,say,setMuted,setMusicEnabled,setMusic,setSiren,setHeartbeat,setAmbience,musicEnergy,Cue,CUE_FILES} from './audio'
 import {VOICE_LINES} from './voice-lines'
+import {trackRun} from './leaderboard'
 
 export const game=new BossGame()
 let coopBus:MessageBus
@@ -33,7 +34,7 @@ export const POP_SECONDS=.85
  */
 export const view={
   awaitingIntro:true,seated:false,intro:false,selectPlayers:false,coopLobby:false,
-  paused:false,help:false,settings:false,safe:{top:0,left:0,right:0,bottom:0},
+  paused:false,help:false,board:false,settings:false,safe:{top:0,left:0,right:0,bottom:0},
   muted:false,music:true,reduced:false,cinematic:true,
   aimX:.5,aimY:.5,width:1280,height:720,uiWidth:1920,uiHeight:1080,locked:false,mobile:false,
   hit:0,hitKind:'hit' as HitKind,hurt:0,shot:0,spread:0,hoverUi:false,target:false,critical:false,
@@ -131,7 +132,7 @@ function span(e:Entity,from:Vec,to:Vec,width:number) {
   t.position=Vector3.scale(Vector3.add(from,to),.5);t.rotation=Quaternion.fromLookAt(from,to);t.scale=Vector3.create(width,width,Vector3.distance(from,to))
 }
 const menuOpen=()=>view.selectPlayers||view.coopLobby
-const closeOverlays=()=>{view.paused=false;view.help=false;view.settings=false;helpResumes=false;touch.down=false;touch.tap=0}
+const closeOverlays=()=>{view.paused=false;view.help=false;view.board=false;view.settings=false;helpResumes=false;touch.down=false;touch.tap=0}
 function resetFeel(){
   shake=0;recoil=0;stumble=0;dolly=0;leanYaw=0;leanPitch=0;whooshIn=0;blastIn=0;traceTime=0
   view.hit=0;view.hurt=0;view.shot=0;view.spread=0;view.calloutTime=0;view.impact=0;view.flash=0;view.perfect=0;view.comboPulse=0
@@ -181,10 +182,12 @@ export function reloadWeapon(){if(!menuOpen()&&!view.paused&&!view.help)coop.req
  */
 export function pause(){if(view.seated&&!view.intro&&!menuOpen()&&game.active){view.paused=true;view.settings=false}}
 export function resume(){closeOverlays()}
-export function openHelp(){view.help=true;helpResumes=false}
+export function openHelp(){view.help=true;view.board=false;helpResumes=false}
+/** The leaderboard opens in the briefing's place, so everything that closes or waits for one does the same for the other. */
+export function openBoard(){view.help=true;view.board=true;helpResumes=false}
 export function closeHelp(){
   if(!view.help)return
-  view.help=false
+  view.help=false;view.board=false
   if(helpResumes){helpResumes=false;view.paused=false}
 }
 export function toggleSettings(){view.settings=!view.settings}
@@ -390,6 +393,7 @@ function onState(state:string) {
 }
 function update(raw:number) {
   const dt=Math.min(raw,.05);time+=dt;view.clock=time
+  trackRun(game.room,game.elapsed,game.state,coop.role==='off'?1:2)
   view.hit=Math.max(0,view.hit-dt);view.hurt=Math.max(0,view.hurt-dt);view.shot=Math.max(0,view.shot-dt);traceTime=Math.max(0,traceTime-dt)
   view.spread=approach(view.spread,0,9,dt);view.flash=Math.max(0,view.flash-dt);view.perfect=Math.max(0,view.perfect-dt);view.comboPulse=Math.max(0,view.comboPulse-dt)
   shake=Math.max(0,shake-dt);recoil=Math.max(0,recoil-dt);stumble=Math.max(0,stumble-dt);view.impact=Math.max(0,view.impact-dt)

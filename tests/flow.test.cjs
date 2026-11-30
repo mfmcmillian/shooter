@@ -16,7 +16,7 @@ const intro=new presentation.IntroTimeline()
 const introApi={intro,createIntro:no,startIntro:()=>intro.start(),stopIntro:()=>intro.stop(),updateIntro:dt=>intro.tick(dt,playback==='done'?29.9:.1,playback!=='error',playback==='error')}
 const runtime=load('src/bellkeeper.ts',{
  '@dcl/sdk/ecs':ecs,'@dcl/sdk/math':math,'@dcl/sdk/message-bus':{MessageBus:class {emit(){}on(){}}},'@dcl/sdk/src/players':{getPlayer:()=>({userId:'local',name:'Local'})},
- './coop-session':coop,'./boss-game':boss,'./boss-ui':{setupBossUi:no,UI_IMAGES:[]},'./boss-sockets':load('src/boss-sockets.ts'),'./alien-animation':animation,'./voice-lines':load('src/voice-lines.ts'),
+ './coop-session':coop,'./boss-game':boss,'./boss-ui':{setupBossUi:no,UI_IMAGES:[]},'./leaderboard':{trackRun:no},'./boss-sockets':load('src/boss-sockets.ts'),'./alien-animation':animation,'./voice-lines':load('src/voice-lines.ts'),
  './observation':{createObservation:no,updateObservation:no},'./capture-bay':{createCaptureBay:no,updateCaptureBay:no},'./control-room':{createControlRoom:no,updateControlRoom:no,generatorPositions:[]},'./presentation':presentation,'./weapon':{createWeapon:no,updateWeapon:no,muzzleAt:()=>vec()},'./intro':introApi,
  '@dcl/sdk/platform':{isMobile:()=>mobile},
  './fx':{createFx:no,updateFx:no,stopFx:no,setFxEnabled:v=>calls.push('fx:'+v),fxImpact:no,fxKill:no,fxShock:no,fxShatter:no,fxWisps:no,fxEmbers:no,fxBlast:no,fxAmbient:room=>{ambientRoom=room}},

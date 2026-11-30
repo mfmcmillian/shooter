@@ -68,10 +68,19 @@ Until the fight's art is made, the plates, pylons, shield, beam, core and the sa
 - The results screen ranks the run (S to C) on remaining health and accuracy, and leads back to the main screen.
 - Player avatars are hidden across the whole scene, so nobody stands in the game camera's shot. The captives in the capture-bay tanks are scenery and stay.
 
+## Best times
+
+- The run's clock shows beside the score. It counts only while the game is running, so pauses and the intro are not in it.
+- Winning a full run sends its time to the scene's server, which keeps each player's fastest escape in the world's storage and sends everyone the ten fastest. BEST TIMES on the main screen shows them; co-op runs are marked. Boss practice is never timed.
+- The game runs on the player's machine, so the server cannot watch a run. It refuses a time under 90 seconds, a time for a run it was never told had started, and a time shorter than the real time since that run started. A player's wallet address comes from the server, not from the message, so nobody can post under another player's name.
+- This needs the `auth-server` build of the SDK, which `package.json` pins, and `authoritativeMultiplayer` in `scene.json`. `npm run start` runs the server alongside the preview; `npm run server-logs` shows the deployed server's log to the wallets in `logsPermissions`.
+
 ## Code
 
 - `src/boss-game.ts`: rules. Waves, boss attacks, damage, reload, combo, score. No engine calls, so the tests run it directly.
 - `src/coop-session.ts`: host-authoritative two-player session over the scene message bus.
+- `src/index.ts`: the entry point. The same bundle runs in each player's client, where it is the game, and on the scene's server, where it only keeps the leaderboard.
+- `src/escape-board.ts`, `src/leaderboard.ts`, `src/leaderboard-server.ts`: the leaderboard's rules, the player's side of it, and the server's side.
 - `src/bellkeeper.ts`: the runtime. Camera, aiming, input, animation, and what each game event looks and sounds like.
 - `src/boss-ui.tsx`: HUD and menus. Laid out on a 1920 x 1080 virtual canvas on a computer and 1600 x 720 on a phone, inside the margins the client reports.
 - `src/fx.ts`: eight pooled particle emitters (884 of the 1,000 live particles a scene may show). The fireball is a 4x4 flip-book played by the particle system's sprite-sheet animation.
@@ -104,13 +113,13 @@ These need Python 3 with Pillow, numpy and scipy, plus ffmpeg. The character too
 
 `npm test` and `npm run build`.
 
-The tests cover the combat rules, a complete route to victory, co-op messaging, aiming and HUD placement, pause and the briefing, touch aim and fire, phone margins and budgets, the particle and audio pools, the voice queue, the character models (clips, lengths, socket table) and the scene limits. The entity count is measured by starting the real scene code against a stand-in engine: 143 of 800.
+The tests cover the combat rules, the leaderboard's rules and run tracking, a complete route to victory, co-op messaging, aiming and HUD placement, pause and the briefing, touch aim and fire, phone margins and budgets, the particle and audio pools, the voice queue, the character models (clips, lengths, socket table) and the scene limits. The entity count is measured by starting the real scene code against a stand-in engine: 143 of 800.
 
 `npm test` then builds the scene and plays the whole route on the compiled bundle, with the real SDK engine inside it, once as a computer and once as a phone (`tests/runtime.test.cjs`). The other tests replace the engine with stubs, so only this one catches what the real engine rejects: a component it cannot serialize throws on every frame, and the Explorer then shows an empty parcel.
 
 The same test works out where the Explorer will draw every model and fails if one lands outside the parcel. The Explorer mirrors a model's X axis (scene x = entity x - model x; z is unchanged), so a model built in room coordinates cannot simply be placed at the origin: the command deck dressing sits at x = 16, and the control room shell, its cable harness and the capture bay's wall dressing are turned half a turn.
 
-Nothing in the tests renders a frame, plays a sound or touches a screen. How the scene looks, sounds and handles has to be judged in the Explorer and on a phone.
+Nothing in the tests renders a frame, plays a sound or touches a screen. Nor do they run the scene's server, so the messages between the game and the server, and the stored board, have to be checked in the preview. How the scene looks, sounds and handles has to be judged in the Explorer and on a phone.
 
 ## Scene size
 

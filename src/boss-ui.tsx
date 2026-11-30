@@ -4,8 +4,10 @@ import { Color4 } from '@dcl/sdk/math'
 import {
   game, view, coop, enter, toMenu, choosePlayers, uiClick, uiHover,
   toggleMute, toggleMusic, toggleReduced, toggleCinematic, POP_SECONDS,
-  pause, back, confirm, openHelp, toggleSettings, reloadWeapon, touchAim, touchEnd
+  pause, back, confirm, openHelp, openBoard, toggleSettings, reloadWeapon, touchAim, touchEnd
 } from './bellkeeper'
+import { escapes } from './leaderboard'
+import { BOARD_SIZE, escapeTime } from './escape-board'
 import { intro, introCaptions } from './intro'
 import { voice } from './audio'
 import { MAGAZINE, COMBO_WINDOW, COMBO_STEP, PERFECT_START, PERFECT_END } from './boss-game'
@@ -312,12 +314,17 @@ function Vitals() {
   </UiEntity>
 }
 
-/** Top right: the score, and on a phone the pause button, which a desktop has a key for. */
+/** Top right: the run's time and the score, and on a phone the pause button, which a desktop has a key for. */
 function Score() {
   const b = bounds()
   return <UiEntity uiTransform={{ positionType: 'absolute', position: { right: b.right, top: b.top }, height: 96, flexDirection: 'row', alignItems: 'flex-start', opacity: 1 - view.cine, pointerFilter: GHOST }}>
+    {!view.mobile && <UiEntity uiTransform={{ width: 130, height: 80, flexDirection: 'column', alignItems: 'flex-end', pointerFilter: GHOST }}>
+      <Txt value="TIME" size={18} face={BODY} color={VIOLET} align="middle-right" width={130} height={24} shadow />
+      <Txt value={game.runTime} size={40} align="middle-right" width={130} height={50} shadow />
+    </UiEntity>}
     <UiEntity uiTransform={{ width: 240, height: 80, flexDirection: 'column', alignItems: 'flex-end', pointerFilter: GHOST }}>
-      <Txt value="SCORE" size={18} face={BODY} color={VIOLET} align="middle-right" width={240} height={24} shadow />
+      {/* A phone has no room beside the objective for a second column, so there the time takes the label's place. */}
+      <Txt value={view.mobile ? game.runTime : 'SCORE'} size={view.mobile ? 22 : 18} face={BODY} color={view.mobile ? PAPER : VIOLET} align="middle-right" width={240} height={24} shadow />
       <Txt value={String(game.score)} size={40} align="middle-right" width={240} height={50} shadow />
     </UiEntity>
     {view.mobile && <Btn id="pause" label="" icon="pause" action={pause} width={112} height={84} margin={{ left: 12 }} />}
@@ -508,6 +515,35 @@ function Help() {
   </UiEntity>
 }
 
+/** The fastest escapes, kept by the scene's server. It shows as many of the ten as the screen has room for. */
+function Board() {
+  const b = bounds(), width = Math.min(z(720), b.width), inner = width - z(110), line = z(38)
+  const room = Math.floor((b.height - z(72) - z(40) - z(112) - 2 * rim() - 24) / line)
+  const rows = escapes.board.slice(0, Math.max(3, Math.min(BOARD_SIZE, room))), height = line * Math.max(rows.length, 3) + z(40) + 2 * rim()
+  const note = !escapes.loaded ? "Reading the ship's records..." : rows.length === 0 ? 'Nobody has escaped yet. Be the first.' : ''
+  const mine = escapes.best > 0 ? `YOUR BEST  ${escapeTime(escapes.best)}   PLACE ${escapes.rank}` : 'Finish a full run to get on the board.'
+  return <UiEntity uiTransform={{ ...FULL }}>
+    <Dim alpha={.84} />
+    <UiEntity uiTransform={{ ...at(b.cx - width / 2, b.top), width, height: b.height, flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      <Txt value="FASTEST ESCAPES" size={fit('FASTEST ESCAPES', z(48), width)} color={ACID} width={width} height={z(72)} shadow />
+      <Panel width={width} height={height}>
+        {note !== '' && <Txt value={note} size={z(21)} face={BODY} color={DIM} width={inner} height={line * 3} />}
+        {rows.map((row, i) => {
+          const color = row.address === escapes.me ? ACID : i === 0 ? GOLD : PAPER
+          return <UiEntity key={row.address} uiTransform={{ width: inner, height: line, flexDirection: 'row', pointerFilter: GHOST }}>
+            <Txt value={String(i + 1)} size={z(22)} color={color} align="middle-left" width={z(50)} height={line} />
+            <Txt value={row.name} size={z(22)} face={BODY} color={color} align="middle-left" width={inner - z(50) - z(90) - z(130)} height={line} />
+            <Txt value={row.players === 2 ? 'CO-OP' : ''} size={z(16)} face={BODY} color={VIOLET} align="middle-right" width={z(90)} height={line} />
+            <Txt value={escapeTime(row.ms)} size={z(22)} color={color} align="middle-right" width={z(130)} height={line} />
+          </UiEntity>
+        })}
+        <Txt value={mine} size={z(18)} face={BODY} color={escapes.best > 0 ? ACID : DIM} width={inner} height={z(40)} />
+      </Panel>
+      <Btn id="board-done" label="CLOSE" action={confirm} width={z(360)} height={z(92)} primary chip="E" size={z(30)} margin={10} />
+    </UiEntity>
+  </UiEntity>
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
   return <UiEntity uiTransform={{ width: z(320), height: z(34), flexDirection: 'row', justifyContent: 'space-between', margin: { left: z(16), right: z(16) }, pointerFilter: GHOST }}>
     <Txt value={label} size={z(20)} face={BODY} color={DIM} align="middle-left" width={z(210)} height={z(34)} />
@@ -524,7 +560,9 @@ function Results() {
     <UiEntity uiTransform={{ ...at(b.cx - width / 2, b.top + 52), width, height: b.height - 52, flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
       <Panel width={width} height={height}>
         <Txt value={won ? 'CONTAINMENT BROKEN' : 'SPECIMEN RECAPTURED'} size={fit('SPECIMEN RECAPTURED', z(40), inner)} color={won ? ACID : RED} width={inner} height={z(56)} />
-        <Txt value={won ? 'You are going home.' : 'They will be more careful with you this time.'} size={z(21)} face={BODY} color={DIM} width={inner} height={z(30)} />
+        <Txt value={!won ? 'They will be more careful with you this time.' : escapes.last === 0 ? 'You are going home.'
+          : escapes.record ? `New best escape: ${escapeTime(escapes.last)}. Place ${escapes.rank} on the board.` : `Escaped in ${escapeTime(escapes.last)}. Your best is ${escapeTime(escapes.best)}.`}
+          size={z(21)} face={BODY} color={won && escapes.record ? GOLD : DIM} width={inner} height={z(30)} />
         <UiEntity uiTransform={{ width: inner, height: z(104), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', pointerFilter: GHOST }}>
           {won && <Txt value={rank} size={z(92)} color={rankColor} width={z(150)} height={z(104)} />}
           <UiEntity uiTransform={{ width: z(340), height: z(86), flexDirection: 'column', justifyContent: 'center', pointerFilter: GHOST }}>
@@ -534,7 +572,7 @@ function Results() {
         </UiEntity>
         <UiEntity uiTransform={{ width: inner, height: z(140), flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', pointerFilter: GHOST }}>
           <Stat label="ACCURACY" value={`${game.accuracy}%`} />
-          <Stat label="TIME" value={game.runTime} />
+          <Stat label="TIME" value={won ? escapeTime(Math.round(game.elapsed * 1000)) : game.runTime} />
           <Stat label="BEST STREAK" value={String(game.maxCombo)} />
           <Stat label="HEADSHOTS" value={String(game.headshots)} />
           <Stat label="PERFECT RELOADS" value={String(game.perfects)} />
@@ -569,14 +607,15 @@ function Lobby() {
 
 /** The choices on the main screen, or the co-op lobby once that is picked. */
 function MenuChoices({ width }: { width: number }) {
-  const half = Math.floor(width / 2) - 5, small = z(72), size = z(18)
+  const half = Math.floor(width / 2) - 5, third = Math.floor((width - 12) / 3), small = z(72), size = z(18)
   const row = { width, height: small, margin: { top: 10 }, flexDirection: 'row' as const, justifyContent: 'space-between' as const }
   if (!view.coopLobby) return <UiEntity uiTransform={{ width, flexDirection: 'column', alignItems: 'center' }}>
     <Btn id="solo" label="PLAY SOLO" action={() => choosePlayers(1)} width={width} height={z(112)} primary chip="E" size={z(42)} emblem="images/ui-emblem-solo.png" margin={0} />
     <Btn id="coop" label="ONLINE CO-OP" action={() => choosePlayers(2)} width={width} height={z(90)} chip="2" size={z(28)} emblem="images/ui-emblem-coop.png" margin={{ top: 12 }} />
     <UiEntity uiTransform={row}>
-      <Btn id="menu-practice" label="BOSS PRACTICE" action={() => enter(true)} width={half} height={small} size={size} margin={0} />
-      <Btn id="menu-help" label="HOW TO PLAY" action={openHelp} width={half} height={small} size={size} margin={0} />
+      <Btn id="menu-practice" label="PRACTICE" action={() => enter(true)} width={third} height={small} size={z(16)} margin={0} />
+      <Btn id="menu-board" label="BEST TIMES" action={openBoard} width={third} height={small} size={z(16)} margin={0} />
+      <Btn id="menu-help" label="HOW TO PLAY" action={openHelp} width={third} height={small} size={z(16)} margin={0} />
     </UiEntity>
     <UiEntity uiTransform={row}>
       <Btn id="menu-settings" label="SETTINGS" action={toggleSettings} width={half} height={small} size={size} margin={0} />
@@ -659,7 +698,7 @@ export function setupBossUi() {
       {!view.awaitingIntro && !view.intro && !menu && <Hud />}
       {menu && <Menu />}
       {view.seated && view.settings && !view.help && <SettingsSheet />}
-      {view.seated && view.help && <Help />}
+      {view.seated && view.help && (view.board ? <Board /> : <Help />)}
       {(view.awaitingIntro || (view.intro && intro.mode === 'loading')) && <UiEntity uiTransform={{ ...FULL, pointerFilter: GHOST }} uiBackground={{ color: BLACK }} />}
       {view.intro && <Intro />}
     </UiEntity>
