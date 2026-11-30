@@ -15,6 +15,10 @@
   "worldConfiguration": {
     "name": "probe.dcl.eth"
   },
+  "authoritativeMultiplayer": true,
+  "logsPermissions": [
+    "0xfe2d424af0df49bb3316cb2e9f574b0d09cf98ad"
+  ],
   "tags": [],
   "scene": {
     "parcels": [

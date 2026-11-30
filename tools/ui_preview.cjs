@@ -82,7 +82,7 @@ function html(node) {
 // ---- screens -------------------------------------------------------------------------------------
 const baseView = () => ({
   awaitingIntro: false, seated: true, intro: false, selectPlayers: false, coopLobby: false,
-  paused: false, help: false, settings: false, safe: { top: 0, left: 0, right: 0, bottom: 0 },
+  paused: false, help: false, board: false, settings: false, safe: { top: 0, left: 0, right: 0, bottom: 0 },
   muted: false, music: true, reduced: false, cinematic: true,
   aimX: .56, aimY: .44, width: 1920, height: 1080, uiWidth: 1920, uiHeight: 1080, locked: true, mobile: false,
   hit: 0, hitKind: 'hit', hurt: 0, shot: 0, spread: 0, hoverUi: false, target: true, critical: false,
@@ -96,6 +96,7 @@ const SCREENS = {
   countdown: s => { s.view.coopLobby = true; s.coop.role = 'host'; s.coop.stage = 'countdown'; s.coop.countdown = 2.4 },
   settings: s => { s.view.selectPlayers = true; s.view.settings = true },
   help: s => { s.game.start(); s.view.help = true; s.view.paused = true },
+  board: s => { s.view.selectPlayers = true; s.view.help = true; s.view.board = true },
   'hud-bay': s => {
     s.game.start(); until(s.game, g => g.state === 'wave'); s.game.tick(2)
     Object.assign(s.game, { score: 4350, combo: 7, comboTimer: 2.1, ammo: 9, defeated: 3 })
@@ -142,12 +143,15 @@ function draw(screen, size) {
   const voice = { line: '', text: '', speaker: 'ship', age: 0, left: 0 }
   const intro = { mode: 'idle', active: false, fallbackShot: 0 }
   const no = () => {}
-  const s = { game, view, coop, voice, intro }
+  // Sample times, so the leaderboard can be laid out without a server.
+  const escapes = { loaded: true, me: '0xme', best: 187400, rank: 3, last: 0, record: false, board: ['Nova', 'dcl_matt', 'You', 'Specimen Eight', 'LongNameForAPlayer#1a2b', 'Rook', 'Vex', 'Ada', 'Bo', 'Zed'].map((name, i) => ({ address: i === 2 ? '0xme' : '0x' + i, name, ms: 152300 + i * 17550, players: i % 4 === 1 ? 2 : 1 })) }
+  const s = { game, view, coop, voice, intro, escapes }
   SCREENS[screen](s)
   const ui = load('src/boss-ui.tsx', {
     '@dcl/sdk/react-ecs': reactEcs, '@dcl/sdk/math': math, '@dcl/sdk/ecs': { InputAction: { IA_POINTER: 0 } },
-    './bellkeeper': { game, view, coop, POP_SECONDS: .85, enter: no, toMenu: no, choosePlayers: no, uiClick: no, uiHover: no, toggleMute: no, toggleMusic: no, toggleReduced: no, toggleCinematic: no, pause: no, back: no, confirm: no, openHelp: no, toggleSettings: no, reloadWeapon: no, touchAim: no, touchEnd: no },
+    './bellkeeper': { game, view, coop, POP_SECONDS: .85, enter: no, toMenu: no, choosePlayers: no, uiClick: no, uiHover: no, toggleMute: no, toggleMusic: no, toggleReduced: no, toggleCinematic: no, pause: no, back: no, confirm: no, openHelp: no, openBoard: no, toggleSettings: no, reloadWeapon: no, touchAim: no, touchEnd: no },
     './intro': { intro, introCaptions: ['SUBJECT 07 - CONSCIOUS.', 'THEY ARE STUDYING YOU.', 'CONTAINMENT FAILURE.', 'THEY PICKED THE WRONG HUMAN.'] },
+    './leaderboard': { escapes: s.escapes }, './escape-board': load('src/escape-board.ts', {}),
     './audio': { voice }, './boss-game': bossGame, './presentation': presentation, './ui-kit': load('src/ui-kit.ts', {})
   })
   ui.setupBossUi()
