@@ -59,7 +59,7 @@ export function moodFor(room: number, state: string, phase: number): MoodName {
   if (room < 3) return room === 1 ? 'bay' : 'control'
   if (state === 'won' || state === 'dying') return 'victory'
   if (state === 'exposed') return 'exposed'
-  if (state === 'windup' || state === 'slam' || state === 'barrage' || state === 'final' || state === 'transition') return 'danger'
+  if (['windup', 'slam', 'barrage', 'beam', 'sweep', 'final', 'transition'].includes(state)) return 'danger'
   return phase === 3 ? 'overdrive' : 'arena'
 }
 

@@ -34,9 +34,11 @@ for(const file of ['models/weapon-pistol.glb','models/observation/boss-arena.glb
  for(const a of j.accessors){assert(a.count>0);if(a.min)assert([...a.min,...a.max].every(Number.isFinite))}
  assert(fs.statSync(file).size<2*1024*1024)
 }
+// The reactor ring stands in the rear window, and its energy line is the node the scene recolours with the fight.
 assert(glb('models/observation/boss-arena.glb').nodes.some(n=>n.name==='ArenaEnergy'))
+assert(glb('models/observation/boss-arena.glb').nodes.some(n=>n.name==='Reactor armor'),'The reactor ring is part of the command deck')
 const arenaBounds=worldBounds(glb('models/observation/boss-arena.glb'))
-for(const axis of [0,2])assert(arenaBounds.min[axis]>=0&&arenaBounds.max[axis]<=16,'Arena meshes must stay inside the parcel after parent transforms')
+for(const axis of [0,2])assert(arenaBounds.min[axis]>=0&&arenaBounds.max[axis]<=16,'The arena is built in room coordinates, 0 to 16; tests/runtime.test.cjs checks where the scene puts it')
 assert(arenaBounds.min[1]>=0&&arenaBounds.max[1]<9)
 const gun=glb('models/weapon-pistol.glb'),muzzle=gun.nodes.find(n=>n.name==='Muzzle emitter')
 assert(gun.nodes.some(n=>n.name==='Pilot firing hand'),'First-person hand must be in the shipped model')

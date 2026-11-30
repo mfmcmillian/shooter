@@ -5,8 +5,9 @@ import {
 import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
 
 /**
- * Eight pooled emitters cover every effect in the game. The desktop client shares 1,000 live
- * particles across a scene, so each emitter caps its own share (they sum to 920).
+ * Eight pooled emitters cover every effect in the game, which is as many as a phone is meant to
+ * run at once. The desktop client shares 1,000 live particles across a scene, so each emitter caps
+ * its own share (they sum to 884).
  *
  * One-shot effects do not use burst lists: an emitter is moved to the event, switched on at a
  * high rate for a few frames and switched off again. World-space simulation leaves the particles
@@ -19,6 +20,9 @@ export type ImpactKind = 'flesh' | 'armor' | 'crit' | 'boss' | 'weak'
 const GLOW = { src: 'images/fx-glow.png' }
 const STAR = { src: 'images/fx-star.png' }
 const SMOKE = { src: 'images/fx-smoke.png' }
+/** A 4x4 fireball flip-book; the particle system plays it once over each particle's life. */
+const FIRE = { src: 'images/fx-explosion.png' }
+const BLAST_SECONDS = .6
 const ADD = PBParticleSystem_BlendMode.PSB_ADD
 const ALPHA = PBParticleSystem_BlendMode.PSB_ALPHA
 const WORLD = PBParticleSystem_SimulationSpace.PSS_WORLD
@@ -40,14 +44,21 @@ const AMBIENT: { centre: Vec; size: Vec; calm: Color4; danger: Color4 }[] = [
   { centre: { x: 8, y: 3.4, z: 8.5 }, size: { x: 13, y: 5.5, z: 10 }, calm: rgba(.55, .4, 1), danger: rgba(1, .2, .3) }
 ]
 
-let sparks: Emitter, burst: Emitter, ambient: Emitter, aura: Emitter
-let shock: Emitter, shatter: Emitter, trail: Emitter, embers: Emitter
+let sparks: Emitter, burst: Emitter, ambient: Emitter, wisps: Emitter
+let shock: Emitter, shatter: Emitter, embers: Emitter, blast: Emitter
 const all: Emitter[] = []
-let enabled = true, ambientKey = '', trailIndex = 0
+let enabled = true, ambientKey = '', trailIndex = 0, wispLook = ''
+/** The two jobs the wisp emitter does. The boss never charges a hand while its orbs are in the air. */
+const WISP = {
+  aura: { size: { start: .1, end: .3 }, speed: { start: .3, end: 1.2 }, color: { start: rgba(1, .85, .2), end: rgba(.6, 1, .1) }, radius: .5, rate: 70, lifetime: .55 },
+  trail: { size: { start: .2, end: .42 }, speed: { start: .1, end: .5 }, color: { start: rgba(1, .45, .12), end: rgba(1, .2, .7) }, radius: .12, rate: 110, lifetime: .45 }
+}
 
 function emitter(config: PBParticleSystem, rotation?: Quaternion): Emitter {
   const entity = engine.addEntity()
-  Transform.create(entity, { position: Vector3.create(8, 2, 8), rotation })
+  // An explicit `rotation: undefined` would replace the default and make the Transform unserializable,
+  // which stops the whole scene from reaching the renderer.
+  Transform.create(entity, { position: Vector3.create(8, 2, 8), ...(rotation ? { rotation } : {}) })
   ParticleSystem.create(entity, { loop: true, prewarm: false, billboard: true, ...config, active: false })
   const e = { entity, left: 0, rate: config.rate ?? 0, on: false }
   all.push(e)
@@ -92,12 +103,12 @@ export function createFx() {
     initialColor: { start: AMBIENT[0].calm, end: AMBIENT[0].calm }, colorOverTime: fade(rgba(1, 1, 1), .5),
     shape: ParticleSystem.Shape.Box({ size: Vector3.create(13, 4.5, 11) })
   })
-  aura = emitter({
-    rate: 70, maxParticles: 80, lifetime: .55, texture: GLOW, blendMode: ADD, simulationSpace: LOCAL,
-    initialSize: { start: .1, end: .3 }, sizeOverTime: { start: 1, end: 0 },
-    initialVelocitySpeed: { start: .3, end: 1.2 },
-    initialColor: { start: rgba(1, .85, .2), end: rgba(.6, 1, .1) }, colorOverTime: fade(rgba(1, 1, 1), .85),
-    shape: ParticleSystem.Shape.Sphere({ radius: .5 })
+  wisps = emitter({
+    rate: WISP.aura.rate, maxParticles: 100, lifetime: WISP.aura.lifetime, texture: GLOW, blendMode: ADD, simulationSpace: WORLD,
+    initialSize: WISP.aura.size, sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: WISP.aura.speed,
+    initialColor: WISP.aura.color, colorOverTime: fade(rgba(1, 1, 1), .85),
+    shape: ParticleSystem.Shape.Sphere({ radius: WISP.aura.radius })
   })
   shock = emitter({
     rate: 300, maxParticles: 140, lifetime: .95, gravity: .35, texture: SMOKE, blendMode: ALPHA, simulationSpace: WORLD,
@@ -113,13 +124,6 @@ export function createFx() {
     initialColor: { start: rgba(.7, .3, 1), end: rgba(.3, .9, 1) }, colorOverTime: fade(rgba(1, 1, 1)),
     shape: ParticleSystem.Shape.Sphere({ radius: .6 })
   })
-  trail = emitter({
-    rate: 110, maxParticles: 80, lifetime: .45, texture: GLOW, blendMode: ADD, simulationSpace: WORLD,
-    initialSize: { start: .2, end: .42 }, sizeOverTime: { start: 1, end: 0 },
-    initialVelocitySpeed: { start: .1, end: .5 },
-    initialColor: { start: rgba(1, .45, .12), end: rgba(1, .2, .7) }, colorOverTime: fade(rgba(1, 1, 1), .8),
-    shape: ParticleSystem.Shape.Sphere({ radius: .12 })
-  })
   // The cone fires along local +Z; pitch -90 turns that straight up.
   embers = emitter({
     rate: 30, maxParticles: 60, lifetime: .85, gravity: .9, texture: STAR, blendMode: ADD, simulationSpace: WORLD,
@@ -128,6 +132,15 @@ export function createFx() {
     initialColor: { start: rgba(1, .55, .1), end: rgba(1, .9, .4) }, colorOverTime: fade(rgba(1, 1, 1)),
     shape: ParticleSystem.Shape.Cone({ angle: 28, radius: .12 })
   }, Quaternion.fromEulerDegrees(-90, 0, 0))
+  // A few large sprites, each running the whole fireball animation as it ages.
+  blast = emitter({
+    rate: 90, maxParticles: 24, lifetime: BLAST_SECONDS, texture: FIRE, blendMode: ADD, simulationSpace: WORLD,
+    spriteSheet: { tilesX: 4, tilesY: 4, framesPerSecond: 16 / BLAST_SECONDS },
+    initialSize: { start: 1.1, end: 2.3 }, sizeOverTime: { start: 1, end: 1.5 },
+    initialVelocitySpeed: { start: .2, end: 1.3 },
+    initialColor: { start: rgba(1, 1, 1), end: rgba(1, .85, .7) }, colorOverTime: { start: rgba(1, 1, 1), end: rgba(1, 1, 1, .6) },
+    shape: ParticleSystem.Shape.Sphere({ radius: .3 })
+  })
 }
 
 export function setFxEnabled(value: boolean) {
@@ -144,18 +157,26 @@ export function fxImpact(p: Vec, kind: ImpactKind) {
 export function fxKill(p: Vec) { pulse(burst, p, .12) }
 export function fxShock(p: Vec) { pulse(shock, p, .16) }
 export function fxShatter(p: Vec, big = false) { pulse(shatter, p, big ? .32 : .16) }
+/** A fireball: one or two sprites for a popped orb, a cluster for a machine or the Overseer's armour. */
+export function fxBlast(p: Vec, big = false) { pulse(blast, p, big ? .13 : .035) }
 
-/** Energy gathering on the hand the boss is about to swing; `null` switches it off. */
-export function fxAura(p: Vec | null) {
-  if (!p || !enabled) { setOn(aura, false); return }
-  place(aura, p)
-  setOn(aura, true)
-}
-/** One emitter leaves a trail behind every live projectile by visiting them in turn. */
-export function fxTrails(points: Vec[]) {
-  if (points.length === 0 || !enabled) { setOn(trail, false); return }
-  place(trail, points[trailIndex++ % points.length])
-  setOn(trail, true)
+/**
+ * One emitter does both glowing jobs: energy gathering on the hand the boss is about to swing
+ * (`aura`), and a trail behind every live projectile, which it leaves by visiting them in turn.
+ * With neither to draw it switches off.
+ */
+export function fxWisps(aura: Vec | null, trails: Vec[]) {
+  const look = !enabled ? '' : aura ? 'aura' : trails.length > 0 ? 'trail' : ''
+  if (look === '') { setOn(wisps, false); return }
+  if (look !== wispLook) {
+    wispLook = look
+    const w = WISP[look], system = ParticleSystem.getMutable(wisps.entity)
+    system.rate = w.rate; system.lifetime = w.lifetime
+    system.initialSize = w.size; system.initialVelocitySpeed = w.speed; system.initialColor = w.color
+    system.shape = ParticleSystem.Shape.Sphere({ radius: w.radius })
+  }
+  place(wisps, aura ?? trails[trailIndex++ % trails.length])
+  setOn(wisps, true)
 }
 /** Sparks from a damaged machine or a failing boss suit; `null` switches it off. */
 export function fxEmbers(p: Vec | null) {

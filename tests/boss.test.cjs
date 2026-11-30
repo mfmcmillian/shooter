@@ -1,8 +1,13 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm'),ts=require('typescript')
-const source=ts.transpileModule(fs.readFileSync('src/boss-game.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText
-const animation={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/alien-animation.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:animation})
-const e={};vm.runInNewContext(source,{exports:e,Math,Array,Infinity,require:()=>animation});const {BossGame,raySphere,MAX_HP,MAGAZINE}=e
+const {rules,animation,best,fight}=require('./boss-bots.cjs')
+const {BossGame,raySphere,MAX_HP,MAGAZINE,PLATE_HP,PLATE_BREAK,PYLON_HP,SAUCER_HP,SAUCER_OPEN,SAUCER_ACT,SAUCER_GONE,SAUCER_HOVER,BEAM_HITS,BEAM_SECONDS,BEAM_CONTACT,HURT,LANE_WIDTH}=rules
 function step(g,time){for(let i=0;i<Math.ceil(time/.02);i++)g.tick(.02)}
+/** A boss fight held in one state, with the saucers kept away, so one rule can be tested on its own. */
+function staged(phase,state,seconds=60){const g=new BossGame(),events=[];g.onEvent=event=>events.push(event);g.start(true);g.phase=phase;g.hp=MAX_HP*(4-phase)/3-20;if(phase>1)g.plates=[0,0,0];g.saucerTimer=1e6;g.change(state,seconds);return Object.assign(g,{events})}
+/** Fire `count` shots at one target, as fast as the gun allows, without running the magazine dry. */
+function fire(g,target,count=1){for(let i=0;i<count;i++){g.ammo=MAGAZINE;g.reloadLeft=0;g.shoot(typeof target==='function'?target():target);step(g,.2)}}
+
+// The opening: the roar, a breath, then his first strike, which four hits on the glowing hand break.
 const g=new BossGame();g.start(true);step(g,3.6);assert.equal(g.state,'recover');step(g,.6);assert.equal(g.state,'windup')
 const hp=g.hp;g.shoot('body');assert.equal(g.hp,hp-4,'Body fire always damages the boss');assert.equal(g.ammo,11)
 step(g,.2);g.shoot(g.weak);assert.equal(g.hp,hp-14);assert.equal(g.stagger,1)
@@ -12,47 +17,153 @@ const clutch=new BossGame();clutch.start(true);clutch.change('windup',2);clutch.
 assert.equal(clutch.state,'exposed');assert.equal(clutch.ammo,MAGAZINE);assert.equal(clutch.reloadLeft,0,'Last-bullet counter must not trigger auto reload')
 step(g,.2);const before=g.hp;g.shoot('head');assert.equal(g.hp,before-18)
 g.reload();const ammo=g.ammo;step(g,.5);assert.equal(g.shoot('head'),false);assert.equal(g.ammo,ammo);step(g,.7);assert.equal(g.ammo,MAGAZINE)
-g.hp=MAX_HP*2/3+5;g.change('exposed',4);g.shoot('head');assert.equal(g.phase,2);assert.equal(g.state,'transition')
-g.attack=1;g.nextAttack();assert.equal(g.state,'barrage');assert.equal(g.debris.filter(d=>d.active).length,0)
-step(g,animation.NOVA_RELEASE-.04);assert(g.debris.every(d=>!d.active),'Nova must wind up before launching')
-step(g,.06);assert.equal(g.debris.filter(d=>d.active).length,3)
-step(g,.2);g.shoot(0);step(g,.2);g.shoot(0);assert.equal(g.debris[0].active,false)
-const h=g.health;step(g,4);assert(g.health<h,'Unshot debris damages player')
-const loss=new BossGame();loss.start(true);step(loss,120);assert.equal(loss.state,'lost');assert.equal(loss.health,0)
-const final=new BossGame();final.start(true);final.phase=3;final.hp=145;final.change('exposed',5);final.shoot('head');assert.equal(final.state,'final');step(final,7);assert.equal(final.state,'lost')
-const win=new BossGame();win.start(true);let sawBarrage=false,sawFinal=false;const phases=new Set()
-for(let i=0;i<20000&&win.state!=='won'&&win.state!=='lost';i++) {
-  win.tick(.02);phases.add(win.phase);sawBarrage ||= win.state==='barrage';sawFinal ||= win.state==='final'
-  const projectile=win.debris.findIndex(d=>d.active)
-  const target=projectile>=0?projectile:win.state==='windup'?win.weak:'head'
-  if(target!==null)win.shoot(target)
-  else if(win.state==='recover')win.reload()
+const freeFire=new BossGame();freeFire.start(true);freeFire.change('recover',10)
+freeFire.shoot('body');assert.equal(freeFire.hp,MAX_HP-4);step(freeFire,.2);freeFire.shoot('head');assert.equal(freeFire.hp,MAX_HP-13)
+freeFire.change('exposed',3);step(freeFire,.2);freeFire.shoot('body');assert.equal(freeFire.hp,MAX_HP-24,'Stagger rewards sustained body fire')
+
+// Act 1, the armour. His health stops at the end of the act while a plate stands; plates crack only
+// while he is staggered; the last one to fall takes him into act 2 and gives the player vitals back.
+{
+  const a=staged(1,'recover'),floor=MAX_HP*2/3+1;a.hp=MAX_HP
+  fire(a,'plate:0');assert.equal(a.plates[0],PLATE_HP,'A plate cannot be cracked while he is on his feet');assert.equal(a.hp,MAX_HP-4,'It is a body shot instead')
+  a.hp=floor+5;a.change('exposed',60);fire(a,'head');assert.equal(a.hp,floor,'His health stops at the end of the act');assert.equal(a.phase,1)
+  a.events.length=0;fire(a,'head');assert.equal(a.hp,floor);assert(a.events.includes('armor'),'Shots on the armour say so');assert.equal(a.feedback.includes('PLATES'),true)
+  fire(a,'plate:0',PLATE_HP-1);assert.equal(a.plates[0],1);fire(a,'plate:0');assert.equal(a.plates[0],0)
+  fire(a,'plate:1',PLATE_HP);assert.deepEqual(Array.from(a.plates),[0,0,PLATE_HP]);assert.equal(a.phase,1);assert.equal(a.hp,floor,'Two plates down is still act 1')
+  a.health=50;fire(a,'plate:2',PLATE_HP)
+  assert.equal(a.phase,2);assert.equal(a.state,'transition');assert.equal(a.hp,floor-PLATE_BREAK,'The last plate takes a piece of him with it')
+  assert.equal(a.health,80,'A new act gives vitals back');assert.equal(a.events.filter(x=>x==='plate').length,3);assert.equal(a.events.filter(x=>x==='phase').length,1)
+  assert.equal(a.shoot('head'),false,'He cannot be shot while he changes');a.health=95;a.phase=1;a.hp=MAX_HP;a.plates=[0,0,0];a.change('exposed',9);a.hp=floor+5;fire(a,'head');assert.equal(a.health,100,'Vitals never pass 100')
+  // A plate hit also chips him, so cracking armour is never wasted fire.
+  const chip=staged(1,'exposed');chip.hp=MAX_HP;fire(chip,'plate:1');assert.equal(chip.hp,MAX_HP-12);assert.equal(chip.plates[1],PLATE_HP-1)
 }
-assert.equal(win.state,'won');assert.equal(win.hp,0);assert.equal(phases.size,3);assert(sawBarrage);assert(sawFinal)
-assert(win.health>0);const idealSeconds=win.elapsed;const best=win.best;win.start(true);assert.equal(win.hp,MAX_HP);assert.equal(win.ammo,MAGAZINE);assert.equal(win.best,best);assert.equal(win.finalUsed,false);win.stop();assert.equal(win.state,'idle');assert(win.debris.every(d=>!d.active))
-assert.equal(raySphere({x:0,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:5},1),4)
-assert.equal(raySphere({x:0,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-5},1),Infinity)
+
+// Act 2 opens behind a shield. Nothing hurts him until both pylons are shot out, and he throws
+// plasma the whole time. He raises it once more at half health, and never again.
+{
+  const s=staged(1,'exposed');s.plates=[0,0,1];s.hp=MAX_HP*2/3+1;fire(s,'plate:2');assert.equal(s.state,'transition')
+  step(s,2.5);assert.equal(s.shielded,true);assert.deepEqual(Array.from(s.pylons),[PYLON_HP,PYLON_HP]);assert.equal(s.lane,0);assert(s.events.includes('shield'))
+  assert.equal(s.attackKind,'barrage');assert.equal(s.vulnerable,false);assert(s.prompt.includes('PYLONS'))
+  const held=s.hp;s.saucerTimer=1e6;fire(s,'head',3);fire(s,'body');assert.equal(s.hp,held,'The shield stops everything')
+  step(s,1.5);assert.equal(s.state,'barrage');step(s,animation.NOVA_RELEASE);assert(s.debris.some(d=>d.active))
+  fire(s,'pylon:0',PYLON_HP);assert.equal(s.pylons[0],0);assert.equal(s.shielded,true,'One pylon holds the shield');assert.equal(s.events.filter(x=>x==='pylon').length,1)
+  s.events.length=0;fire(s,'pylon:0');assert(s.events.includes('armor'),'A dead pylon is scrap')
+  s.ammo=3;fire(s,'pylon:1',PYLON_HP-1);s.ammo=1;s.shoot('pylon:1')
+  assert.equal(s.shielded,false);assert.equal(s.state,'exposed');assert.equal(s.ammo,MAGAZINE,'Breaking the shield restores the magazine');assert(s.debris.every(d=>!d.active),'and clears his plasma')
+  assert(s.events.includes('breach'));step(s,.2);fire(s,'head');assert.equal(s.hp,held-18)
+  s.hp=MAX_HP/2+5;s.change('exposed',9);fire(s,'head');assert.equal(s.shielded,true,'He raises the shield again at half health');assert.equal(s.shields,2);assert.equal(s.state,'recover')
+  fire(s,'pylon:0',PYLON_HP);fire(s,'pylon:1',PYLON_HP);assert.equal(s.shielded,false);fire(s,'head',4);assert.equal(s.shielded,false,'Twice is all');assert.equal(s.shields,2)
+  // Pylons cannot be shot while the shield is down.
+  const idle=staged(2,'recover');idle.events.length=0;fire(idle,'pylon:0');assert(idle.events.includes('armor'))
+}
+
+// Plasma: it winds up, fans out from where he stands, can be shot down, and hurts if it arrives.
+{
+  const b=staged(2,'recover');b.lane=1;b.attack=1;b.nextAttack();assert.equal(b.state,'barrage');assert.equal(b.debris.filter(d=>d.active).length,0)
+  step(b,animation.NOVA_RELEASE-.04);assert(b.debris.every(d=>!d.active),'Nova must wind up before launching')
+  step(b,.06);assert.equal(b.debris.filter(d=>d.active).length,3);assert(b.debris[1].startX>8+LANE_WIDTH-.5,'It leaves from where he is standing')
+  step(b,.2);b.shoot(0);step(b,.2);b.shoot(0);assert.equal(b.debris[0].active,false)
+  const h=b.health;step(b,4);assert.equal(b.health,h-2*HURT.plasma,'Unshot plasma damages the player')
+  const five=staged(3,'recover');five.attack=2;five.nextAttack();assert.equal(five.state,'barrage');step(five,animation.NOVA_RELEASE+.02);assert.equal(five.debris.filter(d=>d.active).length,5,'Overdrive throws five')
+}
+
+// The eye beam: five hits on his head while it charges break it; unbroken, it sweeps across the player.
+{
+  const b=staged(2,'recover');b.attack=2;b.nextAttack();assert.equal(b.state,'beam');assert.equal(b.required,BEAM_HITS);assert(b.prompt.includes('HEAD'))
+  const start=b.hp;fire(b,'left',2);assert.equal(b.stagger,0,'Only his head breaks the beam')
+  fire(b,'head',BEAM_HITS-1);assert.equal(b.state,'beam');fire(b,'head');assert.equal(b.state,'exposed');assert.equal(b.interrupts,1);assert.equal(b.hp,start-8-BEAM_HITS*10)
+  const m=staged(2,'recover');m.attack=2;m.nextAttack();step(m,3.02);assert.equal(m.state,'sweep');assert(m.events.includes('beam'));assert.equal(m.health,100)
+  step(m,BEAM_CONTACT-.04);assert.equal(m.health,100,'No damage before the beam crosses');step(m,.06);assert.equal(m.health,100-HURT.beam)
+  step(m,BEAM_SECONDS);assert.equal(m.state,'exposed');assert.equal(m.health,100-HURT.beam,'It crosses once');assert.equal(m.events.filter(x=>x==='impact').length,1)
+}
+
 // A failed interrupt commits to a visible swing before damage, exactly once.
 const slam=new BossGame(),events=[];slam.onEvent=event=>events.push(event);slam.start(true);slam.change('windup',.1)
 step(slam,.12);assert.equal(slam.state,'slam');assert.equal(slam.health,100)
 step(slam,.64);assert.equal(slam.health,100,'No damage before the heavy strike connects')
-step(slam,.1);assert.equal(slam.health,75);assert.equal(slam.state,'slam')
+step(slam,.1);assert.equal(slam.health,100-HURT.strike[1]);assert.equal(slam.state,'slam')
 step(slam,1);assert.equal(slam.state,'exposed');assert.equal(events.filter(x=>x==='impact').length,1)
-const leap=new BossGame();leap.start(true);leap.phase=2;leap.attack=3;leap.change('windup',.01);step(leap,.02)
-assert.equal(leap.attackClip,'Leap');step(leap,.94);assert.equal(leap.health,100);step(leap,.06);assert.equal(leap.health,75)
+// Each blow that lands makes the next attack one hit easier to break, down to two; a counter resets it.
+step(slam,3.2);assert.equal(slam.state,'windup');assert.equal(slam.required,3);assert.equal(slam.slips,1)
+slam.slips=7;slam.nextAttack();assert.equal(slam.required,2);fire(slam,()=>slam.weak,2);assert.equal(slam.state,'exposed');assert.equal(slam.slips,0)
+const leap=staged(2,'recover');leap.attack=3;leap.change('windup',.01);step(leap,.02)
+assert.equal(leap.attackClip,'Leap');step(leap,.94);assert.equal(leap.health,100);step(leap,.06);assert.equal(leap.health,100-HURT.strike[2])
 const counter=new BossGame();counter.start(true);counter.change('windup',3)
 for(let i=0;i<4;i++){counter.shoot(counter.weak);step(counter,.2)}
 assert.equal(counter.state,'exposed');assert.equal(counter.health,100);assert.equal(counter.interrupts,1)
-const freeFire=new BossGame();freeFire.start(true);freeFire.change('recover',10)
-freeFire.shoot('body');assert.equal(freeFire.hp,MAX_HP-4);step(freeFire,.2);freeFire.shoot('head');assert.equal(freeFire.hp,MAX_HP-13)
-freeFire.change('exposed',3);step(freeFire,.2);freeFire.shoot('body');assert.equal(freeFire.hp,MAX_HP-24,'Stagger rewards sustained body fire')
+
+// He moves to a new spot each time he recovers from being open, and never to the one he is on.
+{
+  const m=staged(1,'exposed',.1),spots=[m.lane]
+  for(let i=0;i<8;i++){m.change('exposed',.02);step(m,.04);assert.equal(m.state,'recover');assert.notEqual(m.lane,spots[spots.length-1]);spots.push(m.lane)}
+  assert.deepEqual([...new Set(spots)].sort(),[-1,0,1])
+}
+
+// Overdrive: an open core that pays the most, and blows that run straight into the next attack.
+{
+  const o=staged(3,'recover');const start=o.hp;fire(o,'core');assert.equal(o.hp,start-12);fire(o,'head');assert.equal(o.hp,start-21)
+  o.change('exposed',9);fire(o,'core');assert.equal(o.hp,start-45,'The core pays most while he is staggered')
+  const early=staged(2,'exposed');const was=early.hp;fire(early,'core');assert.equal(early.hp,was-11,'There is no core to hit before the last act')
+  const chain=staged(3,'recover');chain.attack=0;chain.nextAttack();assert.equal(chain.attackKind,'strike');step(chain,2.42);assert.equal(chain.state,'slam')
+  step(chain,animation.ALIEN_CLIP_SECONDS[chain.attackClip]+.02);assert.equal(chain.state,'recover','No opening after a blow lands in overdrive');assert.equal(chain.health,100-HURT.strike[3])
+  step(chain,.4);assert.equal(chain.state,'windup','He swings again at once');assert.equal(chain.attackClip,'Leap')
+  assert.deepEqual([4,5,6,7].map(n=>{chain.attack=n;return chain.attackKind}),['beam','strike','strike','barrage'])
+}
+
+// Saucers, from act 2: one comes to the window on its own clock, can be shot down while it hangs
+// there, and otherwise beams a guard in. In overdrive it fires on the player as well.
+{
+  const v=staged(2,'recover');v.saucerTimer=.1;step(v,.2)
+  assert.deepEqual(v.saucers.map(s=>s.active),[true,false]);assert.equal(v.saucers[0].hp,SAUCER_HP);assert(v.events.includes('saucer'))
+  fire(v,'saucer:0');assert.equal(v.saucers[0].hp,SAUCER_HP,'It cannot be hit until it has arrived')
+  step(v,SAUCER_ACT-.4);assert.equal(v.enemies.filter(e=>e.active).length,0);step(v,.3)
+  const guard=v.enemies.find(e=>e.active);assert(guard,'A guard is beamed in');assert.equal(guard.mode,'spot');assert(v.events.includes('drop'));assert(v.debris.every(d=>!d.active))
+  step(v,SAUCER_GONE-SAUCER_ACT);assert.equal(v.saucers[0].active,false,'Then it leaves')
+  v.saucerTimer=1e6;step(v,3.4);assert.equal(guard.mode,'attack');assert.equal(v.health,100);step(v,animation.ATTACK_CONTACT.Heavy+.1);assert.equal(v.health,100-HURT.guard,'The guard it left strikes')
+  // Shot down in time, it leaves no guard and gives vitals back.
+  v.clearEnemies();step(v,2);v.saucerTimer=.1;step(v,.2+SAUCER_OPEN);assert.deepEqual(v.saucers.map(s=>s.active),[false,true],'They take turns')
+  v.health=50;fire(v,'saucer:1',SAUCER_HP-1);assert.equal(v.saucers[1].active,true);fire(v,'saucer:1')
+  assert.equal(v.saucers[1].active,false);assert.equal(v.health,60);assert(v.events.includes('downed'));step(v,SAUCER_ACT+1);assert.equal(v.enemies.filter(e=>e.active).length,0)
+  // It comes to the side he is not standing on.
+  const side=staged(2,'recover');side.lane=-1;side.saucerTimer=.1;step(side,.2);assert.equal(side.saucers[1].active,true)
+  const over=staged(3,'recover');over.saucerTimer=.1;step(over,.2+SAUCER_ACT)
+  assert.equal(over.debris.filter(d=>d.active).length,2,'In overdrive it fires two bolts');assert.equal(over.debris.find(d=>d.active).startX,SAUCER_HOVER[0].x);assert(over.enemies.find(e=>e.active).fast)
+  // None in act 1, and a guard on the deck can be shot whatever he is doing.
+  const none=staged(1,'recover');none.saucerTimer=0;step(none,3);assert(none.saucers.every(s=>!s.active))
+  const deck=staged(2,'exposed');Object.assign(deck.enemies[0],{active:true,hp:2,age:1,lane:0});fire(deck,'skull:0');assert.equal(deck.enemies[0].active,false);assert.equal(deck.kills,1)
+  // A new act clears everything loose in the room.
+  const clear=staged(2,'exposed');Object.assign(clear.enemies[0],{active:true,hp:2,age:1});clear.saucers[0].active=true;clear.debris[0].active=true;clear.hp=MAX_HP/3+5;clear.shields=2
+  fire(clear,'head');assert.equal(clear.phase,3);assert(clear.enemies.every(e=>!e.active)&&clear.saucers.every(s=>!s.active)&&clear.debris.every(d=>!d.active))
+}
+
+const loss=new BossGame();loss.start(true);step(loss,120);assert.equal(loss.state,'lost');assert.equal(loss.health,0)
+const final=new BossGame();final.start(true);final.phase=3;final.plates=[0,0,0];final.hp=145;final.change('exposed',5);final.shoot('head');assert.equal(final.state,'final');step(final,7);assert.equal(final.state,'lost')
+
+// Whole fights, played through the rules by stand-in players (tests/boss-bots.cjs).
+const win=fight()
+assert.equal(win.state,'won');assert.equal(win.hp,0);assert(win.acts.slice(1).every(seconds=>seconds>8),'All three acts are fought');assert.equal(win.health,100,'Perfect play is never hit')
+for(const state of ['windup','exposed','barrage','beam','final'])assert(win.seen.has(state),'A perfect fight passes through '+state)
+assert.equal(win.shields,2);assert(win.plates.every(h=>h===0));assert(win.interrupts>=6)
+const idealSeconds=win.elapsed;assert(idealSeconds>60&&idealSeconds<120,'Perfect play takes '+idealSeconds.toFixed(0)+' s')
+// An ordinary player: two shots in three on target, and half a second behind every change.
+const ordinary=[7,11,23,31].map(seed=>fight({accuracy:.65,reaction:.45,seed}))
+assert(ordinary.every(o=>o.state==='won'),'An ordinary player wins: '+ordinary.map(o=>o.state+' '+o.hp).join(', '))
+const ordinarySeconds=ordinary.reduce((sum,o)=>sum+o.elapsed,0)/ordinary.length
+assert(ordinarySeconds>140&&ordinarySeconds<220,'An ordinary fight lasts about three minutes: '+ordinarySeconds.toFixed(0)+' s')
+assert(ordinary.some(o=>o.seen.has('sweep'))&&ordinary.every(o=>o.seen.has('slam')),'An ordinary player gets hit by the things a perfect one breaks')
+assert(ordinary.every(o=>o.health<100),'and pays for it')
+// Someone who cannot yet aim loses, but not before the fight has shown them its second act.
+const novice=fight({accuracy:.45,reaction:.8});assert.equal(novice.state,'lost');assert(novice.acts[2]>0,'A novice reaches act 2')
+const best0=win.best;win.start(true);assert.equal(win.hp,MAX_HP);assert.equal(win.ammo,MAGAZINE);assert.equal(win.best,best0);assert.equal(win.finalUsed,false)
+assert.deepEqual(Array.from(win.plates),[PLATE_HP,PLATE_HP,PLATE_HP]);assert.equal(win.shielded,false);assert.equal(win.shields,0);assert.equal(win.lane,0);assert.equal(win.slips,0)
+win.stop();assert.equal(win.state,'idle');assert(win.debris.every(d=>!d.active))
+assert.equal(raySphere({x:0,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:5},1),4)
+assert.equal(raySphere({x:0,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-5},1),Infinity)
 const campaign=new BossGame();campaign.start();const rooms=new Set(),travels=new Set()
 for(let i=0;i<20000&&campaign.state!=='won'&&campaign.state!=='lost';i++){
   campaign.tick(.02);rooms.add(campaign.room)
   if(campaign.state==='travel'){travels.add(campaign.room);assert.equal(campaign.shoot('body'),false)}
-  const minion=campaign.enemies.findIndex(e=>e.active),d=campaign.debris.findIndex(d=>d.active)
-  const target=minion>=0?`enemy:${minion}`:d>=0?d:campaign.state==='shield'?`generator:${campaign.generators.findIndex(h=>h>0)}`:campaign.room===3?(campaign.state==='windup'?campaign.weak:'head'):null
-  if(target!==null)campaign.shoot(target);else if(campaign.state==='recover')campaign.reload()
+  const target=best(campaign);if(target!==null)campaign.shoot(target)
 }
 assert.equal(campaign.state,'won');assert.equal(rooms.size,3);assert.equal(travels.size,2);assert(campaign.health>0)
 const firstRoomLoss=new BossGame();firstRoomLoss.start();step(firstRoomLoss,200);assert.equal(firstRoomLoss.state,'lost')
@@ -63,14 +174,13 @@ const retired=Object.keys(names).filter(id=>+id>=518&&+id<=580).length
 assert(retired>0)
 // The world entity budget is measured against the real runtime in effects.test.cjs.
 let observationTriangles=0
-for(const name of ['earth','escort','chamber']){
+for(const name of ['ufo','chamber']){
   const bytes=fs.readFileSync('models/observation/'+name+'.glb'),asset=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)))
   const triangles=asset.meshes.reduce((sum,m)=>sum+m.primitives.reduce((n,p)=>n+asset.accessors[p.indices].count/3,0),0)
-  observationTriangles+=triangles*(name==='escort'?2:1)
+  observationTriangles+=triangles*(name==='ufo'?2:1)
   assert((asset.images||[]).every(image=>Number.isInteger(image.bufferView)),'Scenery textures must be embedded')
-  if(name==='earth'){assert.equal(asset.materials[0].alphaMode,'BLEND');assert(asset.materials[0].extensions.KHR_materials_unlit,'Planet must not depend on room lighting')}
 }
-assert(observationTriangles<1100,'Window scenery and chamber stay within their mesh budget')
+assert(observationTriangles<3000,'The two saucers in the window and the chamber stay within their mesh budget')
 const labBytes=fs.readFileSync('models/observation/meshy-lab-props.glb')
 const labAsset=JSON.parse(labBytes.toString('utf8',20,20+labBytes.readUInt32LE(12)))
 assert.equal(labAsset.nodes.filter(n=>n.name?.includes(' installed ')).length,8,'All eight background props are exported')
@@ -112,16 +222,42 @@ assert(!windowModel.nodes.some(n=>/^(Lab rear wall|Lab flank)/.test(n.name||''))
 assert.equal(windowModel.nodes.filter(n=>/^Space (rear|flank|upper|lower)/.test(n.name||'')).length,5,'Space shell surrounds the window openings')
 assert(windowModel.images.length>=2,'Dome wall and starfield textures are embedded')
 assert(!Object.values(names).some(n=>n.json.value==='Heart'),'No legacy heart target')
-for(const color of ['violet','cyan','green']){
-  const glb=fs.readFileSync('models/Invader_'+color+'.glb');assert.equal(glb.toString('utf8',0,4),'glTF')
-  const model=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)))
-  assert.deepEqual(model.animations.map(a=>a.name).sort(),['Death','Heavy','Hit','Idle','Leap','Menace','Nova','Run','Walk'])
-  assert.equal(model.meshes.length,1);assert(model.nodes.some(n=>n.name==='CustomAlien'))
-  assert(model.images.every(i=>Number.isInteger(i.bufferView)))
-  for(const clip of model.animations){const duration=Math.max(...clip.samplers.map(s=>model.accessors[s.input].max[0]));assert(Math.abs(duration-animation.ALIEN_CLIP_SECONDS[clip.name])<.002,clip.name+' duration matches gameplay')}
+// Characters: three guard variants and the Overseer, each one skinned mesh with the clips the runtime plays.
+const clipSeconds=model=>Object.fromEntries(model.animations.map(clip=>[clip.name,Math.max(...clip.samplers.map(s=>model.accessors[s.input].max[0]))]))
+const triangles=model=>model.meshes.reduce((sum,m)=>sum+m.primitives.reduce((n,p)=>n+model.accessors[p.indices].count/3,0),0)
+const readGlb=file=>{const glb=fs.readFileSync(file);assert.equal(glb.toString('utf8',0,4),'glTF');return [JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12))),glb.length]}
+const runtimeSource=fs.readFileSync('src/bellkeeper.ts','utf8')
+for(const color of ['cyan','violet','green']){
+  const [model,bytes]=readGlb('models/guard-'+color+'.glb'),seconds=clipSeconds(model)
+  assert.deepEqual(Object.keys(seconds).sort(),['Death','Heavy','Hit','Idle','Run','Stand','Walk'])
+  assert.equal(model.skins.length,1);assert(triangles(model)<=3300,'Four guards share the screen with a room and the gun');assert(bytes<1.5*1024*1024)
+  assert(model.images.every(i=>Number.isInteger(i.bufferView)));assert(model.materials[0].emissiveTexture,'Armour trim glows')
+  // The rules time the guard's blow and the hit flinch against these clips.
+  for(const clip of ['Heavy','Hit','Death'])assert(Math.abs(seconds[clip]-animation.ALIEN_CLIP_SECONDS[clip])<.002,clip+' duration matches gameplay')
 }
-const bossModel=c.components.find(x=>x.name==='core::GltfContainer').data['641'].json.src
-assert.equal(bossModel,'models/Invader_violet.glb','Boss uses the supplied wearable alien')
+{
+  const [model,bytes]=readGlb('models/boss-overseer.glb'),seconds=clipSeconds(model)
+  const clips=runtimeSource.match(/const BOSS_CLIPS=\[([^\]]+)\]/)[1].split(',').map(c=>c.replace(/'/g,''))
+  assert.deepEqual(Object.keys(seconds).sort(),[...clips].sort(),'The Overseer ships exactly the clips the runtime plays')
+  assert.equal(model.skins.length,1);assert(triangles(model)<=18000);assert(bytes<3*1024*1024);assert(model.materials[0].emissiveTexture)
+  for(const clip of ['Menace','Heavy','Leap','Nova','Hit'])assert(Math.abs(seconds[clip]-animation.ALIEN_CLIP_SECONDS[clip])<.002,clip+' duration matches gameplay')
+  // Gunfire is tested against the baked socket table, so it must cover every frame of every clip.
+  const {bossSockets}=require('./helpers.cjs').load('src/boss-sockets.ts')
+  for(const clip of clips){
+    const frames=bossSockets[clip];assert(frames,'No sockets for '+clip)
+    assert(Math.abs((frames.length-1)/30-seconds[clip])<.002,clip+' sockets match the clip length')
+    for(const frame of frames){assert.equal(frame.length,4);for(const point of frame)assert(point.length===3&&point.every(Number.isFinite))}
+  }
+  const [head,left,right,chest]=bossSockets.Idle[0]
+  assert(head[1]>1.7&&head[1]<2&&chest[1]>1&&chest[1]<head[1],'Head above chest, at the height the camera frames')
+  assert(left[0]<0&&right[0]>0,'Socket 1 is the hand on the left of the screen')
+  // The slam lands when the rules say it does: the striking hand is at its lowest near the contact time.
+  const low=clip=>{const ys=bossSockets[clip].map(f=>Math.min(f[1][1],f[2][1]));return ys.indexOf(Math.min(...ys))/30}
+  assert(Math.abs(low('Heavy')-animation.ATTACK_CONTACT.Heavy)<.2,'Heavy contact at '+low('Heavy'))
+  assert(Math.abs(low('Leap')-animation.ATTACK_CONTACT.Leap)<.35,'Leap contact at '+low('Leap'))
+}
+assert.equal(c.components.find(x=>x.name==='core::GltfContainer').data['641'].json.src,'models/boss-overseer.glb','The scene file loads the Overseer')
+assert.deepEqual(c.components.find(x=>x.name==='core::Animator').data['641'].json.states.map(s=>s.clip),runtimeSource.match(/const BOSS_CLIPS=\[([^\]]+)\]/)[1].split(',').map(n=>n.replace(/'/g,'')),'Scene file and runtime agree on the clips')
 const corpse=new BossGame();corpse.start();step(corpse,3.5);const victim=corpse.enemies.findIndex(e=>e.active)
 corpse.shoot('enemy:'+victim);step(corpse,.2);corpse.shoot('enemy:'+victim)
 assert(corpse.enemies[victim].respawn>1.5,'Reserve the enemy while its death animation plays')
@@ -138,7 +274,7 @@ for(const room of [1,2]){
   step(approach,.8);assert.equal(approach.health,85,'Heavy contact damages once');assert(alien.attackDone)
   step(approach,.4);assert.equal(approach.health,85,'Attack recovery cannot deal repeated damage')
 }
-console.log(`PASS: body damage, headshots, hand counters, slam impact timing, magazine/reload, all phases, debris, loss, final attack, victory, reset, ray hits and composite. Ideal fight: ${idealSeconds.toFixed(1)}s (reset verified).`)
+console.log(`PASS: body damage, headshots, counters, armour plates, shield and pylons, plasma, eye beam, saucers, overdrive chain, loss, final attack, victory, reset, ray hits and composite. Perfect fight ${idealSeconds.toFixed(0)} s, ordinary fight ${ordinarySeconds.toFixed(0)} s.`)
 
 
 

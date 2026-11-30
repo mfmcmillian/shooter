@@ -1,13 +1,13 @@
 import { BossGame, Event, Target } from './boss-game'
 
-const WORLD_KEYS = ['state','room','spawned','defeated','spawnTimer','hp','health','phase','timer','stateDuration','elapsed','shots','hits','score','best','attack','weak','interrupts','stagger','required','impactDone','barrageReleased','finalUsed','feedback','feedbackTime','combo','comboTimer','maxCombo','kills','headshots','perfects','hitSerial','hitPoints','hitKind','generators','enemies','debris'] as const
-const SHARED_EVENTS: Event[] = ['hurt','interrupt','bell','phase','win','charge','impact','kill','combo','lose']
-const ALL_EVENTS: string[] = ['shot','hit','armor','reload','loaded','hurt','interrupt','bell','phase','win','charge','impact','crit','kill','combo','perfect','jam','lose']
+const WORLD_KEYS = ['state','room','spawned','defeated','spawnTimer','hp','health','phase','timer','stateDuration','elapsed','shots','hits','score','best','attack','weak','interrupts','stagger','required','impactDone','barrageReleased','finalUsed','feedback','feedbackTime','combo','comboTimer','maxCombo','kills','headshots','perfects','hitSerial','hitPoints','hitKind','generators','enemies','debris','lane','moves','plates','pylons','shielded','shields','saucers','saucerTimer','saucerNext','slips'] as const
+const SHARED_EVENTS: Event[] = ['hurt','interrupt','bell','phase','win','charge','impact','kill','combo','lose','plate','pylon','shield','breach','saucer','drop','downed','beam']
+const ALL_EVENTS: string[] = ['shot','hit','armor','reload','loaded','hurt','interrupt','bell','phase','win','charge','impact','crit','kill','combo','perfect','jam','lose','plate','pylon','shield','breach','saucer','drop','downed','beam']
 type Packet = Record<string, any>
 type Input = { held:boolean; target:Target; reload:number }
 type Effect = { id:number; event:Event }
 export type Lobby = { id:string; owner:string; name:string; seen:number }
-const validTarget=(t:unknown):t is Target => t===null || (typeof t==='number'&&Number.isInteger(t)&&t>=0&&t<6) || (typeof t==='string'&&/^(left|right|head|body|enemy:[0-3]|skull:[0-3]|generator:[01])$/.test(t))
+const validTarget=(t:unknown):t is Target => t===null || (typeof t==='number'&&Number.isInteger(t)&&t>=0&&t<6) || (typeof t==='string'&&/^(left|right|head|body|core|enemy:[0-3]|skull:[0-3]|generator:[01]|plate:[0-2]|pylon:[01]|saucer:[01])$/.test(t))
 
 /** Two-seat, host-authoritative party. Transport is injected for deterministic tests. */
 export class CoopSession {
@@ -99,15 +99,15 @@ export class CoopSession {
     }
   }
   private validWorld(w:Packet) {
-    if(!w||!['idle','intro','wave','shield','travel','recover','windup','slam','exposed','barrage','transition','final','dying','won','lost'].includes(w.state))return false
-    if(![1,2,3].includes(w.room)||![1,2,3].includes(w.phase)||!['left','right'].includes(w.weak))return false
+    if(!w||!['idle','intro','wave','shield','travel','recover','windup','slam','exposed','barrage','beam','sweep','transition','final','dying','won','lost'].includes(w.state))return false
+    if(![1,2,3].includes(w.room)||![1,2,3].includes(w.phase)||!['left','right'].includes(w.weak)||![-1,0,1].includes(w.lane))return false
     for(const k of WORLD_KEYS){
       const sample=this.game[k],v=w[k]
       if(typeof sample==='number'&&(!Number.isFinite(v)||Math.abs(v)>1e9))return false
       if(typeof sample==='boolean'&&typeof v!=='boolean')return false
       if(typeof sample==='string'&&(typeof v!=='string'||v.length>200))return false
     }
-    for(const key of ['enemies','debris','generators'] as const){
+    for(const key of ['enemies','debris','generators','plates','pylons','saucers'] as const){
       if(!Array.isArray(w[key])||w[key].length!==this.game[key].length)return false
       for(let i=0;i<w[key].length;i++){
         const sample=this.game[key][i],v=w[key][i]

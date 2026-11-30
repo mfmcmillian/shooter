@@ -1,6 +1,7 @@
 """Generate the procedural particle sprites, HUD textures and space panorama.
 
-Run from the project root:  python3 tools/make_textures.py
+Run from the project root:  python3 tools/make_textures.py            (everything)
+                             python3 tools/make_textures.py explosion  (only the named ones)
 Requires numpy and Pillow. Output is deterministic.
 """
 import numpy as np
@@ -93,27 +94,6 @@ def hitmarker(size=128):
     save_rgba('ui-hitmarker.png', 1.0, np.clip(alpha + soft * .5, 0, 1))
 
 
-def panel(size=96):
-    """Nine-slice frame: flat translucent body, thin edge, bright corner brackets (24 px corners)."""
-    rgb = np.zeros((size, size, 3))
-    alpha = np.full((size, size), .86)
-    rgb[...] = (.022, .045, .07)
-    edge = (.30, .78, .86)
-    rgb[:2], rgb[-2:], rgb[:, :2], rgb[:, -2:] = edge, edge, edge, edge
-    alpha[:2] = alpha[-2:] = alpha[:, :2] = alpha[:, -2:] = .55
-    bright = (.62, 1.0, .25)
-    for ys in (slice(0, 4), slice(size - 4, size)):
-        for xs in (slice(0, 20), slice(size - 20, size)):
-            rgb[ys, xs] = bright
-            alpha[ys, xs] = 1
-    for xs in (slice(0, 4), slice(size - 4, size)):
-        for ys in (slice(0, 20), slice(size - 20, size)):
-            rgb[ys, xs] = bright
-            alpha[ys, xs] = 1
-    data = np.dstack([rgb, alpha])
-    Image.fromarray((np.clip(data, 0, 1) * 255).astype(np.uint8), 'RGBA').save(OUT + 'ui-panel.png', optimize=True)
-
-
 def periodic_noise(width, height, cells_x, cells_y):
     """Bicubic value noise that wraps horizontally, so the panorama has no seam."""
     cells = rng.random((cells_y + 1, cells_x))
@@ -151,6 +131,67 @@ def space(width=2048, height=1024):
     Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8), 'RGB').save(OUT + 'sky-deep-space.jpg', quality=86)
 
 
+def explosion(tiles=4, cell=256):
+    """A 4x4 fireball flip-book, read left to right, top to bottom, for the particle sprite-sheet animation.
+
+    Each frame is a ball of turbulence whose edge grows while its heat drains: white core, orange
+    body, red rim, then thin smoke. Drawn on black for additive blending, with alpha for the rest."""
+    local = np.random.default_rng(23)
+    frames = tiles * tiles
+    x, y = grid(cell)
+    r = np.sqrt(x * x + y * y)
+    angle = np.arctan2(y, x)
+
+    def field(cells):
+        small = Image.fromarray((local.random((cells, cells)) * 255).astype(np.uint8))
+        return np.asarray(small.resize((cell, cell), Image.BICUBIC)) / 255
+
+    # Two noise sets, cross-faded over the clip, so the fire churns instead of scaling a still image.
+    octaves = ((4, .5), (8, .28), (16, .14), (32, .08))
+    a = sum(field(c) * w for c, w in octaves)
+    b = sum(field(c) * w for c, w in octaves)
+    rays = .5 + .5 * np.sin(angle * 9 + field(4) * 6)
+    sheet = np.zeros((cell * tiles, cell * tiles, 4))
+    for i in range(frames):
+        t = i / (frames - 1)
+        noise = a * (1 - t) + b * t
+        radius = .16 + .74 * (1 - (1 - t) ** 2.6)
+        body = np.clip(1 - r / radius + (noise - .5) * (.9 + .9 * t), 0, 1)
+        heat = body * (1 - t) ** 1.35 * 1.5 + np.exp(-(r / (.3 * radius + .02)) ** 2) * (1 - t) ** 3 * 1.2
+        # The first frames carry a spiked flash.
+        heat += np.clip(1 - r / (.95 * (1 - t * 3)), 0, 1) ** 2 * rays * max(0, 1 - t * 3.5) * 1.4 if t < .3 else 0
+        heat = np.clip(heat, 0, 1.6)
+        rgb = np.stack([np.clip(heat * 1.9, 0, 1), np.clip(heat * 1.9 - .55, 0, 1), np.clip(heat * 2.2 - 1.35, 0, 1)], -1)
+        smoke_part = np.clip(body - heat, 0, 1)[..., None] * np.array([.16, .13, .12]) * (1 - t * .6)
+        rgb = np.clip(rgb + smoke_part, 0, 1)
+        alpha = np.clip(body * 2.4, 0, 1) * np.clip((1 - t) * 3.2, 0, 1)
+        edge = np.clip((1 - r) * 8, 0, 1)
+        row, col = divmod(i, tiles)
+        sheet[row * cell:(row + 1) * cell, col * cell:(col + 1) * cell, :3] = rgb * (alpha * edge)[..., None]
+        sheet[row * cell:(row + 1) * cell, col * cell:(col + 1) * cell, 3] = alpha * edge
+    Image.fromarray((np.clip(sheet, 0, 1) * 255).astype(np.uint8), 'RGBA').save(OUT + 'fx-explosion.png', optimize=True)
+
+
+def icons(size=128):
+    """White glyphs for the touch buttons; the HUD tints them."""
+    def reload(d, s, k):
+        c, r, w = s / 2, 34 * k, 11 * k
+        d.arc([c - r, c - r, c + r, c + r], 40, 320, fill=255, width=w)
+        # arrow head at the open end of the ring, pointing along the turn
+        import math
+        a = math.radians(320)
+        x, y = c + (r - w / 2) * math.cos(a), c + (r - w / 2) * math.sin(a)
+        d.polygon([(x - 19 * k, y - 6 * k), (x + 17 * k, y - 15 * k), (x + 6 * k, y + 21 * k)], fill=255)
+    def pause(d, s, k):
+        for x in (38, 74):
+            d.rounded_rectangle([x * k, 30 * k, (x + 17) * k, 98 * k], radius=4 * k, fill=255)
+    for name, painter in (('reload', reload), ('pause', pause)):
+        save_rgba(f'ui-icon-{name}.png', 1.0, draw_aa(size, painter))
+
+
 if __name__ == '__main__':
-    glow(); star(); smoke(); vignette(); reticle(); hitmarker(); panel(); space()
+    import sys
+    makers = dict(glow=glow, star=star, smoke=smoke, vignette=vignette, reticle=reticle, hitmarker=hitmarker, icons=icons, space=space, explosion=explosion)
+    for name in sys.argv[1:] or makers:
+        makers[name]()
     print('textures written to', OUT)

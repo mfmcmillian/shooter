@@ -96,6 +96,16 @@ const fight = () => { const g = new BossGame(); g.start(true); g.change('recover
   assert(Math.abs(pop(1) - 1) < 1e-9); assert(pop(.6) > 1, 'Callouts overshoot before settling'); assert(Math.abs(pop(0)) < 1e-9)
   assert(dollyFor('exposed') > 0 && dollyFor('slam') < 0); assert.equal(dollyFor('recover'), 0)
   assert(approach(0, 1, 8, .016) > 0 && approach(0, 1, 8, .016) < 1); assert.equal(approach(1, 1, 8, .5), 1)
+  // A phone's margins arrive in canvas pixels and are used in HUD units; the widest claim on each side wins.
+  const { safeInsets, touchCell, TOUCH_COLS, TOUCH_ROWS } = presentation
+  assert.deepEqual({ ...safeInsets([{ top: 0, left: 600, right: 0, bottom: 0 }, { top: 0, left: 120, right: 120, bottom: 42 }], 2, 3200, 1440) }, { top: 0, left: 300, right: 60, bottom: 21 })
+  assert.deepEqual({ ...safeInsets([], 1, 1920, 1080) }, { top: 0, left: 0, right: 0, bottom: 0 }, 'No report means no margins')
+  assert.deepEqual({ ...safeInsets([undefined, { left: NaN, top: -5 }], 1, 1920, 1080) }, { top: 0, left: 0, right: 0, bottom: 0 }, 'Nonsense is ignored')
+  assert.equal(safeInsets([{ left: 5000 }], 1, 1500, 720).left, 500, 'No side may claim more than a third of the screen')
+  // The aim pad's cells tile the screen exactly, and each knows its own centre.
+  const first = touchCell(0, 0), last = touchCell(TOUCH_COLS - 1, TOUCH_ROWS - 1)
+  assert.equal(first.x - first.hx, 0); assert.equal(first.y - first.hy, 0); assert.equal(last.x + last.hx, 1); assert.equal(last.y + last.hy, 1)
+  assert(TOUCH_COLS * TOUCH_ROWS <= 160, 'The aim pad is drawn every frame of a fight; keep it small')
 }
 
-console.log('PASS: combo multiplier and breaks, guard headshots, active reload, result counters, virtual-canvas and aim math.')
+console.log('PASS: combo multiplier and breaks, guard headshots, active reload, result counters, virtual-canvas and aim math, phone margins and aim-pad cells.')

@@ -12,6 +12,9 @@
     "email": ""
   },
   "main": "bin/index.js",
+  "worldConfiguration": {
+    "name": "probe.dcl.eth"
+  },
   "tags": [],
   "scene": {
     "parcels": [

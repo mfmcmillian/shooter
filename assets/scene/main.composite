@@ -6325,7 +6325,7 @@
       "data": {
         "641": {
           "json": {
-            "src": "models/Invader_violet.glb",
+            "src": "models/boss-overseer.glb",
             "visibleMeshesCollisionMask": 0,
             "invisibleMeshesCollisionMask": 0
           }
@@ -6345,27 +6345,9 @@
                 "speed": 1
               },
               {
-                "clip": "Walk",
-                "playing": false,
-                "loop": true,
-                "speed": 1
-              },
-              {
                 "clip": "Run",
                 "playing": false,
                 "loop": true,
-                "speed": 1
-              },
-              {
-                "clip": "Hit",
-                "playing": false,
-                "loop": false,
-                "speed": 1
-              },
-              {
-                "clip": "Death",
-                "playing": false,
-                "loop": false,
                 "speed": 1
               },
               {
@@ -6375,7 +6357,7 @@
                 "speed": 1
               },
               {
-                "clip": "Nova",
+                "clip": "Heavy",
                 "playing": false,
                 "loop": false,
                 "speed": 1
@@ -6387,7 +6369,25 @@
                 "speed": 1
               },
               {
-                "clip": "Heavy",
+                "clip": "Nova",
+                "playing": false,
+                "loop": false,
+                "speed": 1
+              },
+              {
+                "clip": "Hit",
+                "playing": false,
+                "loop": false,
+                "speed": 1
+              },
+              {
+                "clip": "Roar",
+                "playing": false,
+                "loop": false,
+                "speed": 1
+              },
+              {
+                "clip": "Death",
                 "playing": false,
                 "loop": false,
                 "speed": 1

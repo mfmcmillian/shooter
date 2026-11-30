@@ -46,8 +46,16 @@ run(.2);assert.equal(b.game.health,a.game.health)
 a.game.room=3;a.game.change('windup',10);a.game.weak='left';a.game.stagger=0;a.game.required=4
 run(1.4,false,true,'left');assert.equal(a.game.interrupts,1);run(.2)
 assert.equal(b.game.interrupts,1);assert.equal(b.effects.filter(e=>e==='interrupt').length,1,'Repeated snapshots do not repeat effects')
-a.game.hp=1201;a.game.change('exposed',5)
-run(.8,false,true,'head');assert.equal(a.game.phase,2);run(.2);assert.equal(b.game.phase,2)
+a.game.plates=[0,0,0];a.game.hp=boss.MAX_HP*2/3+5;a.game.change('exposed',5)
+run(.8,false,true,'head');assert.equal(a.game.phase,2);run(.2);assert.equal(b.game.phase,2);assert.deepEqual(Array.from(b.game.plates),[0,0,0])
+// Both see the shield go up, and the guest's fire brings a pylon down for both.
+run(2.6);assert.equal(a.game.shielded,true);run(.2);assert.equal(b.game.shielded,true);assert.deepEqual(Array.from(b.game.pylons),[boss.PYLON_HP,boss.PYLON_HP])
+assert(b.effects.includes('shield'));const shieldedHp=a.game.hp
+run(1.6,false,true,'pylon:0');assert.equal(a.game.pylons[0],0);assert.equal(a.game.shielded,true);run(.2);assert.equal(b.game.pylons[0],0)
+assert.equal(b.effects.filter(e=>e==='pylon').length,1);assert.equal(a.game.hp,shieldedHp)
+// A saucer's visit and where he stands are shared too.
+a.game.saucerTimer=0;a.game.lane=1;run(.3);assert(a.game.saucers[0].active);assert(b.game.saucers[0].active);assert.equal(b.game.lane,1);assert(b.effects.includes('saucer'))
+run(1,false,true,'saucer:0');run(1.2,false,true,'saucer:0');assert.equal(a.game.saucers[0].active,false);run(.2);assert.equal(b.game.saucers[0].active,false);assert(b.effects.includes('downed'))
 // Forged, duplicate and old-session commands cannot alter the party.
 const shots=a.game.shots
 a.session.receive({v:1,type:'input',session:a.session.session,seq:999,held:true,target:'head',reload:0},'intruder')
@@ -65,4 +73,4 @@ a.session.host();flush();b.session.join(b.session.lobbies.find(l=>l.id===a.sessi
 assert.equal(a.starts(),2);assert.equal(b.starts(),2,'New session does not inherit stale packet counters')
 b.session.leave();flush();assert.equal(a.session.role,'off');assert.equal(a.game.state,'idle')
 assert(maxBytes<10000,'Snapshot payload budget')
-console.log(`PASS: two-client discovery, join/countdown, full lobby, shared battle, separate ammo, reload, counters/phases, effect deduplication, sender checks, stale input, timeout, leave/rejoin. Largest packet: ${maxBytes} bytes.`)
+console.log(`PASS: two-client discovery, join/countdown, full lobby, shared battle, separate ammo, reload, counters/phases, shield, pylons and saucers, effect deduplication, sender checks, stale input, timeout, leave/rejoin. Largest packet: ${maxBytes} bytes.`)

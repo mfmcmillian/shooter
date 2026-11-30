@@ -5,3 +5,7 @@ bin/
 .env.*
 .DS_Store
 dclcontext/
+
+# Raw generator downloads and task ids; the built assets live in models/ and sounds/.
+tools/.work/
+__pycache__/

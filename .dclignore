@@ -40,6 +40,9 @@ images/intro-overseer.png
 # Earlier iterations of the rooms and boss that no scene code loads. They stay in the repository
 # for reference (some tests still measure them) but must not count against the 15 MB parcel limit.
 models/Overseer.glb
+models/Invader_violet.glb
+models/Invader_cyan.glb
+models/Invader_green.glb
 models/observation/meshy-lab-props.glb
 models/observation/control-room-detailed.glb
 models/observation/capture-window-room.glb
@@ -51,12 +54,15 @@ models/observation/dome-pod.glb
 models/observation/control-bulkhead.glb
 models/observation/control-room-shell.glb
 models/observation/chamber.glb
+models/observation/earth.glb
+models/observation/escort.glb
 images/lab-zones-atlas.jpg
 images/abducted-machines.jpg
 images/abducted-floor.jpg
-images/observation-earth.png
 images/lab-equipment.jpg
 images/lab-equipment-neutral.jpg
 images/ship-panels.jpg
 images/player-select-cinematic.jpg
 images/aim-reticle.png
+images/player-1.png
+images/player-2.png

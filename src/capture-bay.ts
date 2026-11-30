@@ -61,15 +61,16 @@ export function createCaptureBay(){
   AudioSource.create(shell,{audioClipUrl:'sounds/lab-vent.wav',playing:false,loop:true,volume:.045,global:true});labSounds.push(shell)
   for(const [x,z,yaw,color] of [[3.25,14.1,90,'cyan'],[12.75,14.1,270,'green']] as const){
     const e=engine.addEntity();Transform.create(e,{position:Vector3.create(x,.65,z),rotation:Quaternion.fromEulerDegrees(-7,yaw,0),scale:Vector3.create(.8,.8,.8)})
-    GltfContainer.create(e,{src:`models/Invader_${color}.glb`,visibleMeshesCollisionMask:0,invisibleMeshesCollisionMask:0})
-    Animator.create(e,{states:[{clip:'Idle',playing:true,loop:true,speed:.6}]})
+    GltfContainer.create(e,{src:`models/guard-${color}.glb`,visibleMeshesCollisionMask:0,invisibleMeshesCollisionMask:0})
+    Animator.create(e,{states:[{clip:'Stand',playing:true,loop:true,speed:1}]})
     dressing.push(e);researchers.push({entity:e,yaw,phase:x})
   }
   const cable=engine.addEntity();Transform.create(cable,{position:Vector3.create(10.6,4.7,15.05)})
   GltfContainer.create(cable,{src:'models/observation/sparking-cable.glb',visibleMeshesCollisionMask:0,invisibleMeshesCollisionMask:0})
   Animator.create(cable,{states:[{clip:'Animation',playing:true,loop:true,speed:1}]});dressing.push(cable)
   AudioSource.create(cable,{audioClipUrl:'sounds/lab-electrical.wav',playing:false,loop:true,volume:.06,global:true});labSounds.push(cable)
-  const labDepth=engine.addEntity();Transform.create(labDepth)
+  // Built in room coordinates with z negated; the Explorer mirrors X instead, so half a turn puts it in the bay.
+  const labDepth=engine.addEntity();Transform.create(labDepth,{rotation:Quaternion.fromEulerDegrees(0,180,0)})
   GltfContainer.create(labDepth,{src:'models/observation/lab-depth.glb',visibleMeshesCollisionMask:0,invisibleMeshesCollisionMask:0})
   dressing.push(labDepth)
   const scanner=engine.addEntity()
